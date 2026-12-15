@@ -194,6 +194,9 @@ _SAME_SENTENCE_ABBR_RE = re.compile(
 _ENACTING_TAIL_CUT_RE = re.compile(r"(?:等(?:相关|有关)?法律|，\s*(?:结合|就|现就|现对|现决定对))")
 BOOK_TITLE_RE = re.compile(r"《([^《》\n]+)》")
 _APPENDIX_SEP_RE = re.compile(r"^附(?:录)?[：:]?$")
+_HEADER_FILES = ("序言.md", "全文.md", "README.md")
+# Catalog entries and repeal notices identify other documents.
+_NON_HEADER_RE = re.compile(r"^(?:\|?\s*序号(?:\s*\||$)|已废止(?:[：:。]|\s|$)|Repealed\b)", re.IGNORECASE)
 _PROSE_START_RE = re.compile(r"^(?:一、|二、|第[一二三四五六七八九十百0-9]+条|(?:根据|为了|为|经研究|答复如下|你院|各省|各高级))")
 _BODY_SECTION_RE = re.compile(r"^(?:一、|二、|1\.|（一）|第[一二三四五六七八九十百0-9]+条)")
 _SUFFIX_ARTICLE_RE = re.compile(r"-\d+\.md$")
@@ -563,6 +566,17 @@ def _extract_enacting_laws_from_sentence(seg: str) -> list[str]:
     return titles
 
 
+def _own_header(rel_file: str, body: list[tuple[int, str]]) -> list[tuple[str, int, str]]:
+    entries = []
+    for lno, ln in body[:12]:
+        clean = ln.lstrip("#").strip()
+        if _NON_HEADER_RE.match(clean) or _PROSE_START_RE.match(clean) or ("收悉" in clean and "号" not in clean[:12]):
+            break
+        if len(clean) <= 140 or "通过" in clean or "公布" in clean or (clean.startswith("（") and "号" in clean):
+            entries.append((rel_file, lno, clean))
+    return entries
+
+
 def extract_formal_elements(
     mirror: Path,
     rel_path: str,
@@ -581,20 +595,13 @@ def extract_formal_elements(
     fulltext_closing_entries: list[tuple[str, int, str]] = []
     enacting_candidates: list[tuple[str, int, str]] = []
 
-    for fn in ("序言.md", "全文.md", "README.md"):
+    for fn in _HEADER_FILES:
         fp = ji_dir / fn
         if not fp.is_file():
             continue
         rel_file = fp.relative_to(mirror).as_posix()
         body = _after_info_lines(fp.read_text(encoding="utf-8"), stop_at_appendix=True)
-        in_own_header = True
-        for lno, ln in body[:12]:
-            clean = ln.lstrip("#").strip()
-            if in_own_header:
-                if _PROSE_START_RE.match(clean) or ("收悉" in clean and "号" not in clean[:12]):
-                    in_own_header = False
-                elif len(clean) <= 140 or "通过" in clean or "公布" in clean or (clean.startswith("（") and "号" in clean):
-                    header_entries.append((rel_file, lno, clean))
+        header_entries.extend(_own_header(rel_file, body))
         if fn == "全文.md":
             for lno, ln in body[-6:]:
                 fulltext_closing_entries.append((rel_file, lno, ln.lstrip("#").strip()))
@@ -782,11 +789,13 @@ def extract_formal_elements(
     joint_issuers = detect_joint_issuers(title, header_entries, doc_number_issuer, committee_passages)
     is_joint = bool(joint_issuers)
 
-    provenance_file = doc_source_file or (
-        f"{rel_path}/序言.md"
-        if (ji_dir / "序言.md").is_file()
-        else (f"{rel_path}/全文.md" if (ji_dir / "全文.md").is_file() else f"{rel_path}/第001条.md")
+    # Repealed entries may retain only a README. Never invent a first article.
+    sources = (ji_dir / "序言.md", ji_dir / "全文.md", *art_paths[:1], ji_dir / "README.md")
+    provenance_file = doc_source_file or next(
+        (fp.relative_to(mirror).as_posix() for fp in sources if fp.is_file()), ""
     )
+    if not provenance_file:
+        raise ValueError(f"No document source file for {rel_path}")
 
     rec: dict[str, Any] = {
         "record_id": expected_record_id(rel_path),
@@ -821,6 +830,13 @@ def extract_formal_elements(
         "explicit_parent_laws": explicit_parents,
         "kernel_finding": "pendingVerification",
     }
+    # Preserve a witness when the header is the sole evidence of joint issuance.
+    if is_joint and not detect_joint_issuers(title, [], doc_number_issuer, committee_passages):
+        witness = next(
+            entry for entry in header_entries[:4]
+            if detect_joint_issuers(title, [entry], doc_number_issuer, committee_passages)
+        )
+        rec["joint_issuer_provenance"] = _prov(*witness)
     rec["unverified"] = compute_unverified(rec)
     return rec
 
@@ -1760,8 +1776,6 @@ def validate_record_evidence_consistency(rec: dict[str, Any], national_aliases: 
             raise ValueError(f"Field {key!r} must be list for {rec['path']}, got {type(rec.get(key)).__name__}")
 
     rel_path = rec["path"]
-    if any(type(x) is not str for x in rec["joint_issuers"]) or bool(rec["joint_issuers"]) != rec["is_joint_issuance"]:
-        raise ValueError(f"Invalid joint_issuers / is_joint_issuance state for {rel_path}")
     if any(type(x) is not str for x in rec["unverified"]):
         raise ValueError(f"unverified elements must be str for {rel_path}")
 
@@ -1831,6 +1845,20 @@ def validate_record_evidence_consistency(rec: dict[str, Any], national_aliases: 
             or rec.get("passed_date_provenance") is not None
         ):
             raise ValueError(f"Non-empty committee/passed_date fields when passed_committee=False for {rel_path}")
+
+    # Replay the same issuer rule only after validating both committees' evidence.
+    doc_issuer = classify_doc_series(rec["document_number"])[1]
+    expected_joint = detect_joint_issuers(rec["title"], [], doc_issuer, passages)
+    if "joint_issuer_provenance" in rec:
+        prov = _validate_prov(rec["joint_issuer_provenance"], rel_path, "joint_issuer_provenance")
+        if expected_joint or prov["file"] not in {f"{rel_path}/{fn}" for fn in _HEADER_FILES}:
+            raise ValueError(f"Unexpected joint_issuer_provenance for {rel_path}")
+        header = _own_header(prov["file"], [(prov["line"], prov["quote"])])
+        expected_joint = detect_joint_issuers(rec["title"], header, doc_issuer, passages)
+        if not expected_joint:
+            raise ValueError(f"Invalid joint_issuer_provenance for {rel_path}")
+    if rec["joint_issuers"] != expected_joint or rec["is_joint_issuance"] != bool(expected_joint):
+        raise ValueError(f"Invalid joint_issuers / is_joint_issuance state for {rel_path}")
 
     # 2. Promulgation date
     if rec["promulgated_date"]:

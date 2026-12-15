@@ -116,6 +116,24 @@ class JiAuthorityUnitTests(unittest.TestCase):
             self.assertEqual(rec2["promulgated_date"], "1995-01-29")
             self.assertEqual(rec2["effective_date"], "")
 
+    def test_doc_number_stops_at_catalog_and_repeal_notices(self) -> None:
+        aliases, _ = jl.laws()
+        snap = {"status": "mirror_active", "event_date": "2000-01-01", "label_date": "2000-01-01"}
+        table = "序号\n\n分类\n\n司法解释名称\n\n发文日期、文号\n\n废止理由\n\n1\n\n示范批复\n\n1982年8月19日〔79〕民他字第40号\n"
+        for filename, body, expected in (
+            ("全文.md", table, ""),
+            ("全文.md", "1995年1月29日 法复〔1995〕1号\n" + table, "法复〔1995〕1号"),
+            ("README.md", "已废止：关于废止部分司法解释的决定（法释〔2020〕16号）", ""),
+            ("README.md", "Repealed by 关于废止部分司法解释的决定（法释〔2020〕16号）", ""),
+        ):
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as tmp:
+                rel = "司法解释/最高人民法院/示范目录"
+                _make_ji_dir(Path(tmp), rel, {filename: "# 示范目录\n\n" + body})
+                rec = jaa.extract_formal_elements(Path(tmp), rel, "最高人民法院", snap, aliases)
+                self.assertEqual(rec["document_number"], expected)
+                self.assertEqual("document_number" in rec["unverified"], not expected)
+                self.assertEqual(rec["doc_provenance_url"], jaa._github_url(f"{rel}/{filename}", 3 if expected else None))
+
     def test_joint_issuance_carrier_and_positive_anomalies(self) -> None:
         aliases, _ = jl.laws()
         with tempfile.TemporaryDirectory() as tmp:
@@ -515,7 +533,8 @@ class CommittedStage3ArtifactsTests(unittest.TestCase):
         self.assertEqual(summary["live_date_coverage"]["with_effective_date"], 208)
         self.assertEqual(summary["live_date_coverage"]["comparable_passed_and_effective"], 17)
         self.assertEqual(summary["live_date_coverage"]["comparable_promulgated_and_effective"], 18)
-        self.assertEqual(summary["live_date_coverage"]["comparable_docno_and_issuer"], 75)
+        self.assertEqual(summary["live_date_coverage"]["comparable_docno_and_issuer"], 72)
+        self.assertEqual(summary["live_doc_series_counts"]["missing"], 499)
         self.assertEqual(
             summary["live_parent_citation_counts"],
             {
@@ -644,6 +663,45 @@ class CommittedStage3ArtifactsTests(unittest.TestCase):
                     report_path=rep_p,
                     lean_path=lean_p,
                 )
+
+    def test_joint_issuance_requires_consistent_evidence(self) -> None:
+        aliases, _ = jl.laws()
+        by_title = {r["title"]: r for r in map(json.loads, jaa.OUT_RECORDS_PATH.read_bytes().splitlines())}
+        joint = by_title["最高人民法院、最高人民检察院关于适用刑事司法解释时间效力问题的规定"]
+        dual = by_title["最高人民法院、最高人民检察院关于办理扰乱无线电通讯管理秩序等刑事案件适用法律若干问题的解释"]
+        solo = by_title["人民法院在线诉讼规则"]
+        for rec, issuers in (
+            (joint, []),
+            (joint, [""]),
+            (joint, ["最高人民法院"]),
+            (joint, ["最高人民法院", "最高人民法院"]),
+            (dict(dual, title="示范解释"), []),  # Both committees, no issuer in the title
+            (dict(joint, title="示范通知", document_number="高检会〔1994〕37号", doc_number_issuer="joint"), []),
+            (solo, ["最高人民法院", "最高人民检察院"]),
+        ):
+            with self.subTest(title=rec["title"], issuers=issuers):
+                edited = dict(rec, is_joint_issuance=bool(issuers), joint_issuers=issuers)
+                edited["formal_anomalies"] = jaa.compute_formal_anomalies(edited)
+                with self.assertRaisesRegex(ValueError, "joint_issuers"):
+                    jaa.validate_record_evidence_consistency(edited, aliases)
+
+    def test_header_only_joint_issuance_replays_its_witness(self) -> None:
+        aliases, _ = jl.laws()
+        rows = map(json.loads, jaa.OUT_RECORDS_PATH.read_bytes().splitlines())
+        rec = next(r for r in rows if r["title"] == "人民法院在线诉讼规则")
+        with tempfile.TemporaryDirectory() as tmp:
+            rel = "司法解释/最高人民法院/示范规定"
+            _make_ji_dir(Path(tmp), rel, {"序言.md": "# 示范规定\n最高人民法院 最高人民检察院 公告\n"})
+            snap = {"status": "mirror_active", "event_date": "2000-01-01", "label_date": "2000-01-01"}
+            rec.update(jaa.extract_formal_elements(Path(tmp), rel, "最高人民法院", snap, aliases))
+        self.assertTrue(rec["is_joint_issuance"])
+        self.assertEqual(rec["joint_issuer_provenance"]["line"], 2)
+        jaa.validate_record_evidence_consistency(rec, aliases)
+        for quote in ("最高人民法院公告", "已废止：最高人民法院、最高人民检察院关于废止旧文件的决定",
+                      "Repealed by 最高人民法院、最高人民检察院关于废止旧文件的决定"):
+            with self.subTest(quote=quote), self.assertRaisesRegex(ValueError, "joint_issuer_provenance"):
+                rec["joint_issuer_provenance"]["quote"] = quote
+                jaa.validate_record_evidence_consistency(rec, aliases)
 
     def test_verify_committed_artifacts_rejects_title_swap_provenance_dup_keys_and_wrong_types(self) -> None:
         def _copy_all(dst_dir: Path) -> tuple[Path, Path, Path, Path, Path]:

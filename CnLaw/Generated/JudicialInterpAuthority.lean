@@ -44,10 +44,10 @@ def liveCarrierOtherCount : Nat := 36
 def liveDocFaShiCount : Nat := 6
 def liveDocSppShiCount : Nat := 33
 def liveDocFaFaCount : Nat := 8
-def liveDocFaFuCount : Nat := 11
-def liveDocHistJudicialCount : Nat := 22
+def liveDocFaFuCount : Nat := 10
+def liveDocHistJudicialCount : Nat := 20
 def liveDocOtherJointCount : Nat := 0
-def liveDocMissingCount : Nat := 496
+def liveDocMissingCount : Nat := 499
 
 def liveWithCommitteeCount : Nat := 20
 def liveWithoutCommitteeCount : Nat := 556
@@ -293,9 +293,9 @@ def liveMirrorEvidenceInputs_chunk_4 : List MirrorEvidenceInput := [
   ⟨"cc7087c44101", .organization supremeCourtOrgId, .trialApplication, true, true, "高检发释字〔2001〕5号", some supremeProcuratorateOrgId, false, 0, 0, false, false, false⟩,
   ⟨"ffb3d4209bf2", .organization supremeCourtOrgId, .trialApplication, true, false, "", none, false, 0, 20260522, false, false, false⟩,
   ⟨"3c091c7d349f", .organization supremeCourtOrgId, .trialApplication, true, false, "", none, false, 0, 20170105, false, false, false⟩,
-  ⟨"875292b076f4", .organization supremeCourtOrgId, .trialApplication, false, true, "〔79〕民他字第40号", some supremeCourtOrgId, false, 0, 0, false, false, false⟩,
-  ⟨"ee8fed39d115", .organization supremeCourtOrgId, .trialApplication, false, true, "法（研）复〔1985〕5号", some supremeCourtOrgId, false, 0, 0, false, false, false⟩,
-  ⟨"12aecebc38af", .organization supremeCourtOrgId, .trialApplication, false, true, "〔78〕法民字第12号", some supremeCourtOrgId, false, 0, 0, false, false, false⟩,
+  ⟨"875292b076f4", .organization supremeCourtOrgId, .trialApplication, false, false, "", none, false, 0, 0, false, false, false⟩,
+  ⟨"ee8fed39d115", .organization supremeCourtOrgId, .trialApplication, false, false, "", none, false, 0, 0, false, false, false⟩,
+  ⟨"12aecebc38af", .organization supremeCourtOrgId, .trialApplication, false, false, "", none, false, 0, 0, false, false, false⟩,
   ⟨"994deed4bba6", .organization supremeCourtOrgId, .trialApplication, false, false, "", none, false, 0, 0, false, false, false⟩,
   ⟨"30d9123b28d3", .organization supremeCourtOrgId, .trialApplication, true, false, "", none, false, 0, 0, false, false, false⟩,
   ⟨"196061b17619", .organization supremeCourtOrgId, .trialApplication, true, false, "", none, false, 0, 20151101, false, false, false⟩,
