@@ -5,8 +5,8 @@ import CnLaw.Semantics.Constitutional.Legislation.InterpretiveCompetence
 # CnLaw.Generated.JudicialInterpAuthority — 727 件两高司法解释形式授权三值核验内核证书
 
 镜像锚点：`lexifina/china-law@8cfb75cfc5f3fb8a27e225d57c8d5203f5c9c90f` · 基准日：`2026-12-12`
-全量对账 727 目录（最高法 681 + 最高检 46，另排除 180 个历史非末端树；现行有效 576 件）。
-将 576 件现行镜像记录逐件编码为 `MirrorEvidenceInput` 并通过 `toAuthorization` 映射至
+全量对账 727 目录（最高法 681 + 最高检 46，另排除 180 个历史非末端树；沿用 `#1769` 冻结覆盖表的镜像筛选待核集合 576 件，非官本全量现行有效证明）。
+将 576 件镜像筛选待核记录逐件编码为 `MirrorEvidenceInput` 并通过 `toAuthorization` 映射至
 `CnLaw.InterpretiveAuthority.authorize`，以内核证明全部缺少官本/备案证据的镜像条目均为
 `.pendingVerification`（且 `effectOf = .none`、`bindingForConclusion = false`），同时证明
 通用定理与 8 项验收/驳回算例。
@@ -777,7 +777,7 @@ def liveMirrorEvidenceInputs_chunk_17 : List MirrorEvidenceInput := [
 
 def liveMirrorEvidenceInputs : List MirrorEvidenceInput := liveMirrorEvidenceInputs_chunk_0 ++ (liveMirrorEvidenceInputs_chunk_1 ++ (liveMirrorEvidenceInputs_chunk_2 ++ (liveMirrorEvidenceInputs_chunk_3 ++ (liveMirrorEvidenceInputs_chunk_4 ++ (liveMirrorEvidenceInputs_chunk_5 ++ (liveMirrorEvidenceInputs_chunk_6 ++ (liveMirrorEvidenceInputs_chunk_7 ++ (liveMirrorEvidenceInputs_chunk_8 ++ (liveMirrorEvidenceInputs_chunk_9 ++ (liveMirrorEvidenceInputs_chunk_10 ++ (liveMirrorEvidenceInputs_chunk_11 ++ (liveMirrorEvidenceInputs_chunk_12 ++ (liveMirrorEvidenceInputs_chunk_13 ++ (liveMirrorEvidenceInputs_chunk_14 ++ (liveMirrorEvidenceInputs_chunk_15 ++ (liveMirrorEvidenceInputs_chunk_16 ++ (liveMirrorEvidenceInputs_chunk_17)))))))))))))))))
 
-/-- Every one of the 576 live mirror JIs executes `authorize` to `.pendingVerification` with `.none` binding. -/
+/-- Every one of the 576 mirror-filtered candidate JIs (frozen #1769 baseline; not an official in-force claim) executes `authorize` to `.pendingVerification` with `.none` binding. -/
 theorem all_live_mirror_jis_kernel_pending :
     liveMirrorEvidenceInputs.all (fun m => decide (authorize competence m.toAuthorization asOfDay = .pendingVerification) && decide (effectOf m.toAuthorization (authorize competence m.toAuthorization asOfDay) = .none) && !bindingForConclusion competence m.toAuthorization asOfDay) = true := by
   unfold liveMirrorEvidenceInputs
@@ -801,7 +801,7 @@ theorem all_live_mirror_jis_kernel_pending :
   have h17 : (liveMirrorEvidenceInputs_chunk_17).all (fun m => decide (authorize competence m.toAuthorization asOfDay = .pendingVerification) && decide (effectOf m.toAuthorization (authorize competence m.toAuthorization asOfDay) = .none) && !bindingForConclusion competence m.toAuthorization asOfDay) = true := by decide
   exact list_all_append h0 (list_all_append h1 (list_all_append h2 (list_all_append h3 (list_all_append h4 (list_all_append h5 (list_all_append h6 (list_all_append h7 (list_all_append h8 (list_all_append h9 (list_all_append h10 (list_all_append h11 (list_all_append h12 (list_all_append h13 (list_all_append h14 (list_all_append h15 (list_all_append h16 (h17)))))))))))))))))
 
-/-- All 576 live active mirror JIs are represented 1-to-1 in `liveMirrorEvidenceInputs`. -/
+/-- All 576 mirror-filtered candidate JIs (frozen #1769 baseline; not an official in-force claim) are represented 1-to-1 in `liveMirrorEvidenceInputs`. -/
 theorem live_mirror_count_matches :
     liveMirrorEvidenceInputs.length = liveActiveCount := by
   unfold liveMirrorEvidenceInputs liveActiveCount

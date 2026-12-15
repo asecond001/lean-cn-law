@@ -14,6 +14,7 @@ Covers:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import tempfile
@@ -23,6 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from china_law_mirror import encode_json_bytes  # noqa: E402
 import ji_authority_audit as jaa  # noqa: E402
 import judicial_links as jl  # noqa: E402
 import sync_registry as sr  # noqa: E402
@@ -625,6 +627,13 @@ class CommittedStage3ArtifactsTests(unittest.TestCase):
             self.assertEqual(by_title[fp_title]["promulgated_date"], "")
             self.assertIsNone(by_title[fp_title]["promulgated_date_provenance"])
 
+        report_text = jaa.OUT_REPORT_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("现行有效正式体裁分布", report_text)
+        for token in ("镜像筛选待核", "eda1324300e6", "a1f065e3ab64", "法释〔2025〕5号"):
+            self.assertIn(token, report_text)
+        lean_text = jaa.OUT_LEAN_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("现行有效 576 件", lean_text)
+
     def _assert_tamper_rejected(self, target_title: str, mutate_fn) -> None:
         aliases, _ = jl.laws()
         with tempfile.TemporaryDirectory() as tmp:
@@ -864,6 +873,78 @@ class CommittedStage3ArtifactsTests(unittest.TestCase):
                     report_path=rep_p,
                     lean_path=lean_p,
                 )
+
+    def test_committee_clause_effective_provenance_cross_checks_passed_date(self) -> None:
+        aliases, _ = jl.laws()
+
+        def _assert_rejected_with_synced_hash(target_title: str, mutate_fn) -> None:
+            with tempfile.TemporaryDirectory() as tmp:
+                t = Path(tmp)
+                rec_p = t / "records.jsonl"
+                sum_p = t / "summary.json"
+                cw_p = t / "authority_crosswalk.json"
+                rep_p = t / "ji_authority_audit.md"
+                lean_p = t / "JudicialInterpAuthority.lean"
+                for dst, src in (
+                    (rec_p, jaa.OUT_RECORDS_PATH),
+                    (sum_p, jaa.OUT_SUMMARY_PATH),
+                    (cw_p, jaa.OUT_CROSSWALK_PATH),
+                    (rep_p, jaa.OUT_REPORT_PATH),
+                    (lean_p, jaa.OUT_LEAN_PATH),
+                ):
+                    dst.write_bytes(src.read_bytes())
+
+                recs = [json.loads(ln) for ln in rec_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+                idx = next(i for i, r in enumerate(recs) if r["title"] == target_title)
+                tampered = dict(recs[idx])
+                tampered["effective_date_provenance"] = dict(tampered["effective_date_provenance"])
+                mutate_fn(tampered)
+                with self.assertRaisesRegex(ValueError, "effective_date_provenance"):
+                    jaa.validate_record_evidence_consistency(tampered, aliases)
+                recs[idx] = tampered
+                rec_bytes = jaa._serialize_records_bytes(recs)
+                rec_p.write_bytes(rec_bytes)
+                sum_obj = json.loads(sum_p.read_text(encoding="utf-8"))
+                sum_obj["records_sha256"] = hashlib.sha256(rec_bytes).hexdigest()
+                sum_p.write_bytes(encode_json_bytes(sum_obj))
+                with self.assertRaisesRegex(ValueError, "effective_date_provenance"):
+                    jaa.verify_committed_artifacts(
+                        records_path=rec_p,
+                        summary_path=sum_p,
+                        crosswalk_path=cw_p,
+                        report_path=rep_p,
+                        lean_path=lean_p,
+                    )
+
+        # Case 1: committee_clause (`人民法院在线调解规则`, L48) — mutating passed year even with synced hash must fail
+        _assert_rejected_with_synced_hash(
+            "人民法院在线调解规则",
+            lambda r: r["effective_date_provenance"].__setitem__(
+                "quote",
+                r["effective_date_provenance"]["quote"].replace("2021年12月27日", "2023年12月27日"),
+            ),
+        )
+
+        # Case 2: announcement_clause sharing `(file, line)` — unmodified passes, mutated passage date fails
+        joint_radio_title = "最高人民法院、最高人民检察院关于办理扰乱无线电通讯管理秩序等刑事案件适用法律若干问题的解释"
+        joint_rec = next(
+            json.loads(ln)
+            for ln in jaa.OUT_RECORDS_PATH.read_text(encoding="utf-8").splitlines()
+            if ln.strip() and json.loads(ln)["title"] == joint_radio_title
+        )
+        self.assertNotEqual(
+            joint_rec["effective_date_provenance"]["quote"],
+            joint_rec["passed_date_provenance"]["quote"],
+        )
+        jaa.validate_record_evidence_consistency(joint_rec, aliases)
+
+        _assert_rejected_with_synced_hash(
+            joint_radio_title,
+            lambda r: r["effective_date_provenance"].__setitem__(
+                "quote",
+                r["effective_date_provenance"]["quote"].replace("2017年4月17日", "2019年4月17日"),
+            ),
+        )
 
 
 if __name__ == "__main__":

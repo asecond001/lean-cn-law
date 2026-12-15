@@ -1230,8 +1230,8 @@ def generate_lean_certificate(
         "# CnLaw.Generated.JudicialInterpAuthority — 727 件两高司法解释形式授权三值核验内核证书",
         "",
         f"镜像锚点：`lexifina/china-law@{PINNED_COMMIT}` · 基准日：`{AS_OF_DATE}`",
-        f"全量对账 727 目录（最高法 {spc} + 最高检 {spp}，另排除 {summary['historical_trees_excluded']} 个历史非末端树；现行有效 {st['live_active']} 件）。",
-        "将 576 件现行镜像记录逐件编码为 `MirrorEvidenceInput` 并通过 `toAuthorization` 映射至",
+        f"全量对账 {total} 目录（最高法 {spc} + 最高检 {spp}，另排除 {summary['historical_trees_excluded']} 个历史非末端树；沿用 `#1769` 冻结覆盖表的镜像筛选待核集合 {st['live_active']} 件，非官本全量现行有效证明）。",
+        f"将 {st['live_active']} 件镜像筛选待核记录逐件编码为 `MirrorEvidenceInput` 并通过 `toAuthorization` 映射至",
         "`CnLaw.InterpretiveAuthority.authorize`，以内核证明全部缺少官本/备案证据的镜像条目均为",
         "`.pendingVerification`（且 `effectOf = .none`、`bindingForConclusion = false`），同时证明",
         "通用定理与 8 项验收/驳回算例。",
@@ -1402,7 +1402,7 @@ def generate_lean_certificate(
         elem_type="MirrorEvidenceInput",
         rows=mirror_rows,
         thm_name="all_live_mirror_jis_kernel_pending",
-        thm_doc="Every one of the 576 live mirror JIs executes `authorize` to `.pendingVerification` with `.none` binding.",
+        thm_doc="Every one of the 576 mirror-filtered candidate JIs (frozen #1769 baseline; not an official in-force claim) executes `authorize` to `.pendingVerification` with `.none` binding.",
         pred_fn=(
             "fun m => decide (authorize competence m.toAuthorization asOfDay = .pendingVerification) "
             "&& decide (effectOf m.toAuthorization (authorize competence m.toAuthorization asOfDay) = .none) "
@@ -1413,7 +1413,7 @@ def generate_lean_certificate(
 
     if len(mirror_rows) <= chunk_size:
         lines.extend([
-            "/-- All live active mirror JIs are represented 1-to-1 in `liveMirrorEvidenceInputs`. -/",
+            "/-- All mirror-filtered candidate JIs (frozen #1769 baseline; not an official in-force claim) are represented 1-to-1 in `liveMirrorEvidenceInputs`. -/",
             "theorem live_mirror_count_matches :",
             "    liveMirrorEvidenceInputs.length = liveActiveCount := by decide",
             "",
@@ -1421,7 +1421,7 @@ def generate_lean_certificate(
     else:
         mirror_chunks = [mirror_rows[i:i + chunk_size] for i in range(0, len(mirror_rows), chunk_size)]
         lines.extend([
-            "/-- All 576 live active mirror JIs are represented 1-to-1 in `liveMirrorEvidenceInputs`. -/",
+            "/-- All 576 mirror-filtered candidate JIs (frozen #1769 baseline; not an official in-force claim) are represented 1-to-1 in `liveMirrorEvidenceInputs`. -/",
             "theorem live_mirror_count_matches :",
             "    liveMirrorEvidenceInputs.length = liveActiveCount := by",
             "  unfold liveMirrorEvidenceInputs liveActiveCount",
@@ -1553,21 +1553,26 @@ def render_audit_report(summary: dict[str, Any], crosswalk: dict[str, Any]) -> s
         "| 核验维度 | 实测数值 | 口径与分母说明 |",
         "| --- | ---: | --- |",
         f"| 镜像 `司法解释/` 末端目录 | **{summary['mirror_directories_total']} 件** | 最高法 **{courts['最高人民法院']}** + 最高检 **{courts['最高人民检察院']}**（已复用 `#1729` 排除 **{summary['historical_trees_excluded']}** 个历史树） |",
-        f"| 对账四态分类（对齐 `#1769`） | 现行 **{st['live_active']} 件** | 已废止 {st['repealed']} 件、修正替代 {st['amended_or_superseded']} 件、待核 {st['undetermined']} 件 |",
-        f"| 现行有效正式体裁分布 | **{sum(car[c] for c in FORMAL_CARRIERS)} / {st['live_active']} 件** | 解释 {car['解释']}、规定 {car['规定']}、规则 {car['规则']}、批复 {car['批复']}、决定 {car['决定']}；其余通知/意见/解答/函/其他共 {st['live_active'] - sum(car[c] for c in FORMAL_CARRIERS)} 件 |",
+        f"| 对账四态分类（沿用 `#1769` 冻结覆盖表） | 镜像筛选待核 **{st['live_active']} 件**（`live_active`） | 已废止 {st['repealed']} 件、修正替代 {st['amended_or_superseded']} 件、待核 {st['undetermined']} 件；系固定镜像 `Status: 有效` 扣除 `#1769` 7 项覆盖表所得镜像筛选集合，**非官本全量现行有效集合** |",
+        f"| 镜像筛选集合正式体裁分布 | **{sum(car[c] for c in FORMAL_CARRIERS)} / {st['live_active']} 件** | 解释 {car['解释']}、规定 {car['规定']}、规则 {car['规则']}、批复 {car['批复']}、决定 {car['决定']}；其余通知/意见/解答/函/其他共 {st['live_active'] - sum(car[c] for c in FORMAL_CARRIERS)} 件 |",
         f"| 镜像显式提取发文字号 | **{st['live_active'] - ds['missing']} / {st['live_active']} 件** | `法释` {ds['fa_shi']}、`高检发释字` {ds['gao_jian_fa_shi_zi']}、`法发` {ds['fa_fa']}、`法复` {ds['fa_fu']}、历史/其他司法字号 {ds['historical_or_other_judicial']}、跨部门联合 {ds['other_department_joint']}（镜像缺字号 **{ds['missing']} 件**） |",
         f"| 审委会/检委会通过条款与通过日 | **{cm['with_committee_passage']} / {st['live_active']} 件** | 头注保留通过日 **{dc['with_passed_date']} 件**（含 **{dc['joint_with_dual_committee_dates']} 件**两高联合制定均独立保留双机关通过日；其余 {cm['without_committee_passage']} 件上游未保留头注） |",
         f"| 镜像显式提取公布 / 发布日 | **{dc['with_promulgated_date']} / {st['live_active']} 件** | 来自头注日期行或公布/印发落款；缺失 **{st['live_active'] - dc['with_promulgated_date']} 件**单独记入 `unverified` |",
         f"| 镜像显式提取施行日（含独立末条） | **{dc['with_effective_date']} / {st['live_active']} 件** | 末条附则 **{eb['last_article']}** + 公告句 **{eb['announcement_clause']}** + 委员会括号 **{eb['committee_clause']}** + 全文末尾 **{eb['closing_fulltext']}**；缺失 **{st['live_active'] - dc['with_effective_date']} 件**单独记入 `unverified` |",
         f"| Python 可比较样本量与异常检出 | **{len(anomalies)} 处** | 非联合字号机关可比 **{dc['comparable_docno_and_issuer']}** 件；通过日↔施行日可比 **{dc['comparable_passed_and_effective']}** 件（含 **{dc['joint_with_dual_committee_dates']}** 件联合司法解释分机关逐一比对）；公布日↔施行日可比 **{dc['comparable_promulgated_and_effective']}** 件 |",
-        f"| Lean 内核逐件三值授权证成 | **{st['live_active']} / {st['live_active']} 件** `.pendingVerification` | 全部现行记录映射为 `MirrorEvidenceInput` 并经 `authorize` 证成 `.pendingVerification` 与 `.none` 拘束力 |",
+        f"| Lean 内核逐件三值授权证成 | **{st['live_active']} / {st['live_active']} 件** `.pendingVerification` | 镜像筛选 {st['live_active']} 件逐件映射为 `MirrorEvidenceInput` 并经 `authorize` 证成 `.pendingVerification` 与 `.none` 拘束力（不证明集合现行有效） |",
+        "",
+        "### 冻结基线边界与已知官方废止项单列",
+        "",
+        "- 本阶段三专题 PR 冻结复用 `#1769`（`scripts/ji_static_audit.py`）状态覆盖表以遵守专题 PR 隔离边界（不修改 `#1769` 及 `CnLaw/Generated/JudicialInterpAudit.lean`），因此上述 **576 件**仅为镜像筛选待核集合，不得直接等同于官本现行有效集合。",
+        "- **单列已知官方明文废止但仍留在冻结 576 件镜像筛选集合中的典型条目**：`eda1324300e6`（`最高人民法院、最高人民检察院关于办理侵犯知识产权刑事案件具体应用法律若干问题的解释（三）`，法释〔2020〕10号）与 `a1f065e3ab64`（`……解释（二）`，法释〔2007〕6号），均已由[《两高关于办理侵犯知识产权刑事案件适用法律若干问题的解释》（法释〔2025〕5号）](https://www.court.gov.cn/zixun/xiangqing/463291.html)第三十一条自 `2025-04-26` 起同时废止；同镜像中两院名称缺顿号的异写副本 `6f102c6897de` 已被标为 `mirror_repealed`（`repealed`），含顿号主目录仍留为 `mirror_active`；共享状态源全量核校与异写归一交由后续独立同步/阶段四统一处理。",
         "",
         "## 二、`authority_evidence.py`（`#455`）36 件精选库与镜像全量衔接",
         "",
         f"- `#455` 精选入库司法解释总计 **{crosswalk['curated_total']} 件**，在固定镜像 727 个末端目录中实现 **`{crosswalk['mirror_matched_total']} / {crosswalk['curated_total']}`（100.0%）** 标题精确匹配。",
         f"- 其中有 **{crosswalk['docno_stripped_in_mirror_present_in_curated']} 件** 在库内 `corpus/manifest.json` 已登记官方发文字号（如《企业破产法解释（二）》《民法典合同编通则解释》等），但上游 `lexifina/china-law` 镜像文本缺失该字号，直接证明必须保持精选官本核验与镜像待核隔离。",
         "",
-        "### 现行 576 件制定依据语境抽取 ↔ `#1729` 独立正文全国法引用分布（排除制定依据所在文件/行自我匹配）",
+        f"### 镜像筛选 {st['live_active']} 件制定依据语境抽取 ↔ `#1729` 独立正文全国法引用分布（排除制定依据所在文件/行自我匹配）",
         "",
         "| 关系类别 | 数量 |",
         "| --- | ---: |",
@@ -1599,11 +1604,11 @@ def render_audit_report(summary: dict[str, Any], crosswalk: dict[str, Any]) -> s
         "## 四、`CnLaw/Generated/JudicialInterpAuthority.lean` 证明边界与纯内核定理",
         "",
         "- **Python 初筛、离线校验与固定镜像核验边界**：",
-        "  - **离线校验（`--check`）**：核验 `#1729` 上游索引 SHA-256 锚定；逐条检验日期、证据引文、来源文件与行号的内部一致性；全量重算所有派生字段、`summary.json`（含 `records_sha256`）、`authority_crosswalk.json`、本报告及 Lean 证书文本；前向追踪全部见证/576 件输入与精确谓词并核对 `sync_registry` 公开定理清单。",
+        "  - **离线校验（`--check`）**：核验 `#1729` 上游索引 SHA-256 锚定；逐条检验日期、证据引文、`effective_date_provenance` 内嵌审议条款/通过日与 `committee_passages`/`passed_date` 交叉一致、来源文件与行号的内部一致性；全量重算所有派生字段、`summary.json`（含 `records_sha256`）、`authority_crosswalk.json`、本报告及 Lean 证书文本；前向追踪全部见证/576 件输入与精确谓词并核对 `sync_registry` 公开定理清单。",
         "  - **固定镜像重算（`--mirror <CHECKOUT> --check`）**：除离线校验全部项目外，另从只读固定镜像 `lexifina/china-law@8cfb75cfc5` 逐字节重提原始文本字段与引文证据，防止源数据层篡改。",
-        "  - **Lean 内核证成边界**：Lean 4 内核从 `MirrorEvidenceInput` 出发完成统计守恒、`authorize` 逐件求值与三值状态机证明，**不对未提取到的镜像缺失元数据作“无异常”完备性证明**（`all_formal_anomalies_well_formed` 在 0 异常时为空列表守卫）。",
+        "  - **Lean 内核证成边界**：Lean 4 内核从 `MirrorEvidenceInput` 出发完成统计守恒、`authorize` 逐件求值与三值状态机证明，**不对未提取到的镜像缺失元数据作“无异常”完备性证明，亦不证明镜像筛选 576 件在官本层面现行有效**（`all_formal_anomalies_well_formed` 在 0 异常时为空列表守卫）。",
         "- **目录与要素统计守恒**：`court_partition_sound`、`reconciled_status_partition_sound`、`live_carrier_partition_sound`、`live_doc_series_partition_sound`、`live_committee_partition_sound`。",
-        "- **全量 576 件逐件内核求值与通用定理**：`mirror_unverified_always_pending`（全称定理）、`live_mirror_count_matches`（`576` 条 1-to-1 对齐）、`all_live_mirror_jis_kernel_pending`（18 个分块通过 `list_all_append` 对 576 件逐件运行 `authorize ... asOfDay = .pendingVerification`、`effectOf = .none`、`bindingForConclusion = false`）。",
+        f"- **全量 {st['live_active']} 件镜像筛选记录逐件内核求值与通用定理**：`mirror_unverified_always_pending`（全称定理）、`live_mirror_count_matches`（`{st['live_active']}` 条 1-to-1 对齐）、`all_live_mirror_jis_kernel_pending`（18 个分块通过 `list_all_append` 对 {st['live_active']} 件逐件运行 `authorize ... asOfDay = .pendingVerification`、`effectOf = .none`、`bindingForConclusion = false`）。",
         "- **《人民法院在线诉讼规则》（`法释〔2021〕12号`，2021-05-18 通过，2021-06-16 公布，2021-08-01 施行）四态验收与边界**：`online_litigation_before_effective`、`online_litigation_authorized_with_filing`（含受控按期备案夹具日期）、`online_litigation_authorized_pending_filing`、`online_litigation_pending_verification`、`spp_valid_authorization`、`carrier_mismatch_rejected`、`doc_number_issuer_mismatch_rejected`、`repealed_ji_rejected`。",
         "",
     ])
@@ -1892,6 +1897,27 @@ def validate_record_evidence_consistency(rec: dict[str, Any], national_aliases: 
             raise ValueError(
                 f"effective_date {rec['effective_date']!r} != provenance extraction {re_eff!r} for {rel_path}"
             )
+        eff_quote_passages = _extract_committee_passages(eff_prov["quote"])
+        if eff_src == "committee_clause":
+            if not rec["passed_committee"]:
+                raise ValueError(f"effective_date_source=committee_clause requires passed_committee=True for {rel_path}")
+            if eff_prov["quote"] != clause[:PROVENANCE_QUOTE_MAX]:
+                raise ValueError(f"effective_date_provenance quote mismatch against committee_clause for {rel_path}")
+            if (
+                not eff_quote_passages
+                or eff_quote_passages != passages[:len(eff_quote_passages)]
+                or max(p["passed_date"] for p in eff_quote_passages) != rec["passed_date"]
+            ):
+                raise ValueError(
+                    f"effective_date_provenance committee passages mismatch against passed_date/committee_passages for {rel_path}"
+                )
+        elif rec["passed_committee"] and eff_quote_passages:
+            if eff_quote_passages != passages[:len(eff_quote_passages)] or (
+                len(eff_prov["quote"]) < PROVENANCE_QUOTE_MAX and eff_quote_passages != passages
+            ):
+                raise ValueError(
+                    f"effective_date_provenance embedded committee passages mismatch against committee_passages for {rel_path}"
+                )
     elif rec["effective_date_source"] or rec.get("effective_date_provenance") is not None:
         raise ValueError(f"Unexpected effective_date metadata without effective_date for {rel_path}")
 
