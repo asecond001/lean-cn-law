@@ -463,6 +463,45 @@ class JiAuthorityUnitTests(unittest.TestCase):
             self.assertEqual(anomalies[0]["kind"], "effective_before_passed")
             self.assertIn("检察委员会", anomalies[0]["detail"])
 
+    def test_solo_issuer_citing_joint_title_not_marked_joint(self) -> None:
+        aliases, _ = jl.laws()
+        with tempfile.TemporaryDirectory() as tmp:
+            mirror = Path(tmp)
+            # Case 1: Solo SPP reply citing a joint SPC+SPP interpretation inside 《...》 / 〈...〉 -> NOT joint
+            rel_solo = (
+                "司法解释/最高人民检察院/"
+                "最高人民检察院关于贪污养老、医疗等社会保险基金能否适用《最高人民法院最高人民检察院关于办理贪污贿赂刑事案件适用法律若干问题的解释》第一条第二款第一项规定的批复"
+            )
+            _make_ji_dir(
+                mirror,
+                rel_solo,
+                {
+                    "全文.md": (
+                        "# 最高人民检察院关于贪污养老、医疗等社会保险基金能否适用《最高人民法院最高人民检察院关于办理贪污贿赂刑事案件适用法律若干问题的解释》第一条第二款第一项规定的批复\n\n"
+                        "高检发释字〔2017〕1号\n\n"
+                        "各省、自治区、直辖市人民检察院：\n\n"
+                        "近来，一些地方人民检察院就《最高人民法院、最高人民检察院关于办理贪污贿赂刑事案件适用法律若干问题的解释》请示我院。\n"
+                    )
+                },
+            )
+            snap = {"status": "mirror_active", "event_date": "2017-08-01", "label_date": "2017-08-01"}
+            r_solo = jaa.extract_formal_elements(mirror, rel_solo, "最高人民检察院", snap, aliases)
+            self.assertFalse(r_solo["is_joint_issuance"])
+            self.assertEqual(r_solo["joint_issuers"], [])
+            self.assertEqual(r_solo["document_number"], "高检发释字〔2017〕1号")
+            self.assertEqual(r_solo["doc_number_issuer"], "supremeProcuratorate")
+
+            # Case 2: Genuine joint SPC+SPP issuance -> IS joint
+            rel_joint = "司法解释/最高人民法院/最高人民法院、最高人民检察院关于办理贪污贿赂刑事案件适用法律若干问题的解释"
+            _make_ji_dir(
+                mirror,
+                rel_joint,
+                {"序言.md": "# 最高人民法院、最高人民检察院关于办理贪污贿赂刑事案件适用法律若干问题的解释\n\n法释〔2016〕9号\n"},
+            )
+            r_joint = jaa.extract_formal_elements(mirror, rel_joint, "最高人民法院", snap, aliases)
+            self.assertTrue(r_joint["is_joint_issuance"])
+            self.assertEqual(r_joint["joint_issuers"], ["最高人民法院", "最高人民检察院"])
+
 
 class CommittedStage3ArtifactsTests(unittest.TestCase):
     def test_committed_stage3_outputs_crosswalk_and_lean_parity(self) -> None:
@@ -476,7 +515,7 @@ class CommittedStage3ArtifactsTests(unittest.TestCase):
         self.assertEqual(summary["live_date_coverage"]["with_effective_date"], 208)
         self.assertEqual(summary["live_date_coverage"]["comparable_passed_and_effective"], 17)
         self.assertEqual(summary["live_date_coverage"]["comparable_promulgated_and_effective"], 18)
-        self.assertEqual(summary["live_date_coverage"]["comparable_docno_and_issuer"], 74)
+        self.assertEqual(summary["live_date_coverage"]["comparable_docno_and_issuer"], 75)
         self.assertEqual(
             summary["live_parent_citation_counts"],
             {
@@ -555,6 +594,11 @@ class CommittedStage3ArtifactsTests(unittest.TestCase):
         self.assertEqual(by_title[bill_title]["enacting_citation_count"], 1)
         self.assertEqual(by_title[bill_title]["body_citation_count"], 57)
 
+        r44_title = "最高人民检察院关于贪污养老、医疗等社会保险基金能否适用《最高人民法院最高人民检察院关于办理贪污贿赂刑事案件适用法律若干问题的解释》第一条第二款第一项规定的批复"
+        self.assertFalse(by_title[r44_title]["is_joint_issuance"])
+        self.assertEqual(by_title[r44_title]["joint_issuers"], [])
+        self.assertEqual(by_title[r44_title]["doc_number_issuer"], "supremeProcuratorate")
+
         for fp_title in (
             "最高人民法院关于适用《中华人民共和国人民陪审员法》若干问题的解释",
             "最高人民法院关于适用《中华人民共和国民事诉讼法》的解释",
@@ -600,6 +644,107 @@ class CommittedStage3ArtifactsTests(unittest.TestCase):
                     report_path=rep_p,
                     lean_path=lean_p,
                 )
+
+    def test_verify_committed_artifacts_rejects_title_swap_provenance_dup_keys_and_wrong_types(self) -> None:
+        def _copy_all(dst_dir: Path) -> tuple[Path, Path, Path, Path, Path]:
+            files = (
+                dst_dir / "records.jsonl",
+                dst_dir / "summary.json",
+                dst_dir / "authority_crosswalk.json",
+                dst_dir / "ji_authority_audit.md",
+                dst_dir / "JudicialInterpAuthority.lean",
+            )
+            srcs = (
+                jaa.OUT_RECORDS_PATH,
+                jaa.OUT_SUMMARY_PATH,
+                jaa.OUT_CROSSWALK_PATH,
+                jaa.OUT_REPORT_PATH,
+                jaa.OUT_LEAN_PATH,
+            )
+            for dst, src in zip(files, srcs):
+                dst.write_bytes(src.read_bytes())
+            return files
+
+        # 1. Swapping titles between records even with rebuilt summary/crosswalk MUST fail offline check
+        with tempfile.TemporaryDirectory() as tmp:
+            rec_p, sum_p, cw_p, rep_p, lean_p = _copy_all(Path(tmp))
+            recs = [json.loads(ln) for ln in rec_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            i1 = next(i for i, r in enumerate(recs) if "合同编通则" in r["title"])
+            i2 = next(i for i, r in enumerate(recs) if "总则编" in r["title"])
+            recs[i1]["title"], recs[i2]["title"] = recs[i2]["title"], recs[i1]["title"]
+            rec_p.write_bytes(jaa._serialize_records_bytes(recs))
+            _, sources_rows, citations_rows = jaa.verify_judicial_links_pins()
+            cites = jaa._collect_tip_citations(sources_rows, citations_rows)
+            hist = sum(1 for r in sources_rows if not r["tip"])
+            new_sum, new_cw = jaa._aggregate_summary_and_crosswalk(recs, cites, historical_trees_excluded=hist)
+            sum_p.write_bytes(jaa.encode_json_bytes(new_sum))
+            cw_p.write_bytes(jaa.encode_json_bytes(new_cw))
+            with self.assertRaisesRegex(ValueError, "title mismatch"):
+                jaa.verify_committed_artifacts(
+                    records_path=rec_p, summary_path=sum_p, crosswalk_path=cw_p, report_path=rep_p, lean_path=lean_p
+                )
+
+        # 2. Tampered mirror_provenance_url MUST fail in verify_committed_artifacts
+        with tempfile.TemporaryDirectory() as tmp:
+            rec_p, sum_p, cw_p, rep_p, lean_p = _copy_all(Path(tmp))
+            recs = [json.loads(ln) for ln in rec_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            idx = next(i for i, r in enumerate(recs) if r["title"] == "人民法院在线诉讼规则")
+            recs[idx]["mirror_provenance_url"] = "https://example.invalid"
+            rec_p.write_bytes(jaa._serialize_records_bytes(recs))
+            with self.assertRaisesRegex(ValueError, "mirror_provenance_url mismatch"):
+                jaa.verify_committed_artifacts(
+                    records_path=rec_p, summary_path=sum_p, crosswalk_path=cw_p, report_path=rep_p, lean_path=lean_p
+                )
+
+        # 3. Duplicate JSON keys in authority_crosswalk.json and records.jsonl MUST fail
+        with tempfile.TemporaryDirectory() as tmp:
+            rec_p, sum_p, cw_p, rep_p, lean_p = _copy_all(Path(tmp))
+            cw_txt = cw_p.read_text(encoding="utf-8").replace('"mirror_matched": true', '"mirror_matched": false, "mirror_matched": true', 1)
+            self.assertIn('"mirror_matched": false, "mirror_matched": true', cw_txt)
+            cw_p.write_text(cw_txt, encoding="utf-8", newline="\n")
+            with self.assertRaisesRegex(ValueError, "Duplicate JSON"):
+                jaa.verify_committed_artifacts(
+                    records_path=rec_p, summary_path=sum_p, crosswalk_path=cw_p, report_path=rep_p, lean_path=lean_p
+                )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            rec_p, sum_p, cw_p, rep_p, lean_p = _copy_all(Path(tmp))
+            raw_lines = rec_p.read_text(encoding="utf-8").splitlines()
+            raw_lines[0] = raw_lines[0].replace('"is_joint_issuance":false', '"is_joint_issuance":true,"is_joint_issuance":false', 1)
+            rec_p.write_text("\n".join(raw_lines) + "\n", encoding="utf-8", newline="\n")
+            with self.assertRaisesRegex(ValueError, "Duplicate JSON"):
+                jaa.verify_committed_artifacts(
+                    records_path=rec_p, summary_path=sum_p, crosswalk_path=cw_p, report_path=rep_p, lean_path=lean_p
+                )
+
+        # 4. Wrong JSON type (1 replacing true) MUST fail in both crosswalk and records
+        with tempfile.TemporaryDirectory() as tmp:
+            rec_p, sum_p, cw_p, rep_p, lean_p = _copy_all(Path(tmp))
+            cw_txt = cw_p.read_text(encoding="utf-8").replace('"mirror_matched": true', '"mirror_matched": 1', 1)
+            cw_p.write_text(cw_txt, encoding="utf-8", newline="\n")
+            with self.assertRaisesRegex(ValueError, "out of sync"):
+                jaa.verify_committed_artifacts(
+                    records_path=rec_p, summary_path=sum_p, crosswalk_path=cw_p, report_path=rep_p, lean_path=lean_p
+                )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            rec_p, sum_p, cw_p, rep_p, lean_p = _copy_all(Path(tmp))
+            raw_lines = rec_p.read_text(encoding="utf-8").splitlines()
+            raw_lines[0] = raw_lines[0].replace('"formal_carrier_recognized":true', '"formal_carrier_recognized":1', 1)
+            rec_p.write_text("\n".join(raw_lines) + "\n", encoding="utf-8", newline="\n")
+            with self.assertRaisesRegex(ValueError, "must be bool"):
+                jaa.verify_committed_artifacts(
+                    records_path=rec_p, summary_path=sum_p, crosswalk_path=cw_p, report_path=rep_p, lean_path=lean_p
+                )
+
+        # 5. Upstream judicial_links summary missing sources.jsonl/citations.jsonl pin entry MUST fail
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_pin = Path(tmp) / "summary.json"
+            orig = json.loads((jaa.jl.OUT / "summary.json").read_text(encoding="utf-8"))
+            orig["sha256"].pop("citations.jsonl", None)
+            bad_pin.write_text(json.dumps(orig, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
+            with self.assertRaisesRegex(ValueError, "missing required SHA-256 entries"):
+                jaa.verify_judicial_links_pins(summary_path=bad_pin)
 
     def test_verify_committed_artifacts_rejects_date_and_provenance_tampering(self) -> None:
         # 1. Clear or corrupt effective_date_provenance, or replace effective_date with non-inverting value

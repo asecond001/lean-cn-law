@@ -1,7 +1,7 @@
 {
   "as_of": "2026-12-12",
   "pinned_mirror_commit": "8cfb75cfc5f3fb8a27e225d57c8d5203f5c9c90f",
-  "records_sha256": "909ec9eed86b3c62ff62aa56774ce29a37da0161f4c226c9ab80b9a8c5aaedad",
+  "records_sha256": "f92b48b5a0029912e3f41ed7c849ac89b83b10d320df6531c927eb8bc9fa46b6",
   "mirror_directories_total": 727,
   "historical_trees_excluded": 180,
   "court_counts_total": {
@@ -52,7 +52,7 @@
     },
     "comparable_passed_and_effective": 17,
     "comparable_promulgated_and_effective": 18,
-    "comparable_docno_and_issuer": 74
+    "comparable_docno_and_issuer": 75
   },
   "live_parent_citation_counts": {
     "explicit_parent_and_body_cited": 209,

@@ -467,6 +467,45 @@ def _extract_committee_passages(clause: str) -> list[dict[str, str]]:
     return passages
 
 
+def _strip_quoted_titles(text: str) -> str:
+    """Iteratively remove `《...》` and `〈...〉` citations so quoted authors do not leak into self-issuer detection."""
+    prev: str | None = None
+    cur = text
+    while prev != cur:
+        prev = cur
+        cur = re.sub(r"《[^《》]*》", "", cur)
+        cur = re.sub(r"〈[^〈〉]*〉", "", cur)
+    return cur
+
+
+def detect_joint_issuers(
+    title: str,
+    header_entries: list[tuple[str, int, str]],
+    doc_number_issuer: str,
+    committee_passages: list[dict[str, str]],
+) -> list[str]:
+    """Detect genuine SPC+SPP joint issuance from issuer-position context, ignoring cited book titles."""
+    stripped_title = _strip_quoted_titles(title)
+    title_issuer_prefix = re.split(r"(?:关于|印发|发布|联合印发|公布)", stripped_title, maxsplit=1)[0]
+    if "最高人民法院" in title_issuer_prefix and "最高人民检察院" in title_issuer_prefix:
+        return ["最高人民法院", "最高人民检察院"]
+    if doc_number_issuer == "joint":
+        return ["最高人民法院", "最高人民检察院"]
+    if {"supremeCourt", "supremeProcuratorate"}.issubset({p["organ"] for p in committee_passages}):
+        return ["最高人民法院", "最高人民检察院"]
+
+    for _, _, ln in header_entries[:4]:
+        stripped_ln = _strip_quoted_titles(ln).strip()
+        if not stripped_ln:
+            continue
+        if stripped_ln.endswith(("：", ":")) and "公告" not in stripped_ln:
+            continue
+        ln_prefix = re.split(r"(?:关于|印发|发布|联合印发|公布)", stripped_ln, maxsplit=1)[0]
+        if "最高人民法院" in ln_prefix and "最高人民检察院" in ln_prefix:
+            return ["最高人民法院", "最高人民检察院"]
+    return []
+
+
 def _select_final_committee_passage(passages: list[dict[str, str]]) -> dict[str, str]:
     """Select the canonical latest committee passage entry so top-level triplet stays coherent."""
     return max(enumerate(passages), key=lambda item: (item[1]["passed_date"], item[0]))[1]
@@ -595,16 +634,7 @@ def extract_formal_elements(
             break
     doc_series, doc_number_issuer = classify_doc_series(doc_number)
 
-    # 2. Joint issuance detection
-    head_preview = title + "\n" + "\n".join(ln for _, _, ln in header_entries[:4])
-    joint_issuers: list[str] = []
-    if "最高人民法院" in head_preview and "最高人民检察院" in head_preview:
-        joint_issuers = ["最高人民法院", "最高人民检察院"]
-    elif doc_number_issuer == "joint":
-        joint_issuers = ["最高人民法院", "最高人民检察院"]
-    is_joint = bool(joint_issuers)
-
-    # 3. Committee passage, announcement/header/last-article effective dates & promulgation date
+    # 2. Committee passage, announcement/header/last-article effective dates & promulgation date
     collapsed_header = "".join(ln for _, _, ln in header_entries)
     first_hdr = header_entries[0] if header_entries else ("", 0, "")
     passed_committee = False
@@ -748,6 +778,10 @@ def extract_formal_elements(
                         "quote": full_seg,
                     })
 
+    # Joint issuance detection after committee passages so dual-organ passage & stripped titles are both checked
+    joint_issuers = detect_joint_issuers(title, header_entries, doc_number_issuer, committee_passages)
+    is_joint = bool(joint_issuers)
+
     provenance_file = doc_source_file or (
         f"{rel_path}/序言.md"
         if (ji_dir / "序言.md").is_file()
@@ -872,13 +906,38 @@ def build_authority_crosswalk(
     }
 
 
-def verify_judicial_links_pins() -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
-    """Load `#1729` judicial_links outputs and verify their committed SHA-256 checksums."""
-    summary_path = jl.OUT / "summary.json"
-    summary = json.loads(summary_path.read_text(encoding="utf-8"))
-    if summary.get("mirror") != PINNED_COMMIT:
-        raise ValueError(f"judicial_links mirror mismatch: {summary.get('mirror')}")
-    for fn, expected_sha in summary["sha256"].items():
+def _no_duplicate_keys_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for key, val in pairs:
+        if key in obj:
+            raise ValueError(f"Duplicate JSON object key detected: {key!r}")
+        obj[key] = val
+    return obj
+
+
+def _strict_json_loads(raw_text: str, *, label: str) -> Any:
+    try:
+        return json.loads(raw_text, object_pairs_hook=_no_duplicate_keys_hook)
+    except ValueError as exc:
+        raise ValueError(f"Strict JSON parse failed for {label}: {exc}") from exc
+
+
+def verify_judicial_links_pins(*, summary_path: Path | None = None) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load `#1729` judicial_links outputs and verify required pin entries and SHA-256 checksums."""
+    pin_summary_path = summary_path or (jl.OUT / "summary.json")
+    summary = _strict_json_loads(pin_summary_path.read_text(encoding="utf-8"), label=str(pin_summary_path))
+    if type(summary) is not dict or summary.get("mirror") != PINNED_COMMIT:
+        raise ValueError(f"judicial_links mirror mismatch: {summary.get('mirror') if isinstance(summary, dict) else summary!r}")
+    sha_map = summary.get("sha256")
+    if type(sha_map) is not dict:
+        raise ValueError(f"judicial_links summary missing sha256 map: {pin_summary_path}")
+    required_pins = {"sources.jsonl", "citations.jsonl"}
+    missing_pins = sorted(required_pins - set(sha_map.keys()))
+    if missing_pins:
+        raise ValueError(f"judicial_links summary missing required SHA-256 entries: {missing_pins}")
+    for fn, expected_sha in sha_map.items():
+        if type(fn) is not str or type(expected_sha) is not str:
+            raise ValueError(f"Invalid sha256 entry in {pin_summary_path}: {fn!r}")
         fp = (jl.OUT / fn) if (jl.OUT / fn).is_file() else (jl.REPORT if fn == jl.REPORT.name else jl.OUT / fn)
         actual_sha = sha256(fp.read_bytes()).hexdigest()
         if actual_sha != expected_sha:
@@ -1651,9 +1710,60 @@ def _validate_prov(prov: Any, rel_path: str, label: str) -> dict[str, Any]:
     return prov
 
 
+_RECORD_STR_FIELDS = (
+    "record_id",
+    "path",
+    "court",
+    "title",
+    "issuer_tier",
+    "carrier_form",
+    "document_number",
+    "doc_series",
+    "doc_number_issuer",
+    "doc_provenance_url",
+    "committee_name",
+    "committee_session",
+    "passed_date",
+    "committee_clause",
+    "promulgated_date",
+    "effective_date",
+    "effective_date_source",
+    "mirror_status",
+    "mirror_event_date",
+    "mirror_label_date",
+    "mirror_provenance_url",
+    "kernel_finding",
+    "reconciled_status",
+    "override_authority",
+    "parent_citation_relation",
+)
+_RECORD_BOOL_FIELDS = ("is_joint_issuance", "formal_carrier_recognized", "passed_committee")
+_RECORD_INT_FIELDS = ("mirror_citation_count", "body_citation_count", "enacting_citation_count")
+_RECORD_LIST_FIELDS = ("joint_issuers", "committee_passages", "explicit_parent_laws", "unverified", "formal_anomalies")
+
+
 def validate_record_evidence_consistency(rec: dict[str, Any], national_aliases: dict[str, str]) -> None:
-    """Fail-closed check linking dates, provenance quotes, files, line numbers, and enacting bases."""
+    """Fail-closed check linking strict JSON types, dates, provenance quotes, files, lines, and enacting bases."""
+    if type(rec) is not dict:
+        raise ValueError(f"Record must be a JSON object, got {type(rec).__name__}")
+    for key in _RECORD_STR_FIELDS:
+        if type(rec.get(key)) is not str:
+            raise ValueError(f"Field {key!r} must be str for {rec.get('path')!r}, got {type(rec.get(key)).__name__}")
+    for key in _RECORD_BOOL_FIELDS:
+        if type(rec.get(key)) is not bool:
+            raise ValueError(f"Field {key!r} must be bool for {rec['path']}, got {type(rec.get(key)).__name__}")
+    for key in _RECORD_INT_FIELDS:
+        if type(rec.get(key)) is not int:
+            raise ValueError(f"Field {key!r} must be int for {rec['path']}, got {type(rec.get(key)).__name__}")
+    for key in _RECORD_LIST_FIELDS:
+        if type(rec.get(key)) is not list:
+            raise ValueError(f"Field {key!r} must be list for {rec['path']}, got {type(rec.get(key)).__name__}")
+
     rel_path = rec["path"]
+    if any(type(x) is not str for x in rec["joint_issuers"]) or bool(rec["joint_issuers"]) != rec["is_joint_issuance"]:
+        raise ValueError(f"Invalid joint_issuers / is_joint_issuance state for {rel_path}")
+    if any(type(x) is not str for x in rec["unverified"]):
+        raise ValueError(f"unverified elements must be str for {rel_path}")
 
     # 1. Committee passage & passed_date (including per-organ joint passages)
     clause = rec.get("committee_clause", "")
@@ -1678,6 +1788,11 @@ def validate_record_evidence_consistency(rec: dict[str, Any], national_aliases: 
             raise ValueError(f"Failed to extract per-organ committee_passages for {rel_path}: {clause!r}")
         for p in exp_passages:
             _validate_iso_date(p["passed_date"], f"{rel_path}.committee_passages[{p['organ']}]")
+        if any(
+            type(p) is not dict or any(type(v) is not str for v in p.values())
+            for p in passages
+        ):
+            raise ValueError(f"Invalid committee_passages element types for {rel_path}")
         if passages != exp_passages:
             raise ValueError(f"committee_passages mismatch against committee_clause for {rel_path}")
         exp_final = _select_final_committee_passage(exp_passages)
@@ -1756,8 +1871,10 @@ def validate_record_evidence_consistency(rec: dict[str, Any], national_aliases: 
     if not isinstance(rec.get("explicit_parent_laws"), list):
         raise ValueError(f"explicit_parent_laws must be a list for {rel_path}")
     for ep in rec["explicit_parent_laws"]:
-        if not isinstance(ep, dict) or set(ep.keys()) != {"title_zh", "national_law_id", "source_file", "line", "quote"}:
+        if type(ep) is not dict or set(ep.keys()) != {"title_zh", "national_law_id", "source_file", "line", "quote"}:
             raise ValueError(f"Invalid explicit_parent_laws item schema for {rel_path}: {ep!r}")
+        if type(ep["title_zh"]) is not str or type(ep["national_law_id"]) is not str:
+            raise ValueError(f"Invalid explicit_parent_laws string types for {rel_path}: {ep!r}")
         if not isinstance(ep["source_file"], str) or not ep["source_file"].startswith(f"{rel_path}/") or not ep["source_file"].endswith(
             ("/序言.md", "/全文.md", "/第001条.md")
         ):
@@ -1812,14 +1929,26 @@ def verify_committed_artifacts(
     _, sources_rows, citations_rows = verify_judicial_links_pins()
     national_aliases, _ = jl.laws()
     records_raw = records_path.read_bytes()
-    records = [json.loads(ln) for ln in records_raw.decode("utf-8").splitlines() if ln.strip()]
-    summary = json.loads(summary_path.read_text(encoding="utf-8"))
-    crosswalk = json.loads(crosswalk_path.read_text(encoding="utf-8"))
+    records = [
+        _strict_json_loads(ln, label=f"{records_path}:{idx}")
+        for idx, ln in enumerate(records_raw.decode("utf-8").splitlines(), 1)
+        if ln.strip()
+    ]
+    summary_raw = summary_path.read_bytes()
+    summary = _strict_json_loads(summary_raw.decode("utf-8"), label=str(summary_path))
+    if type(summary) is not dict:
+        raise ValueError(f"Summary {summary_path} must be a JSON object")
+    crosswalk_raw = crosswalk_path.read_bytes()
+    crosswalk = _strict_json_loads(crosswalk_raw.decode("utf-8"), label=str(crosswalk_path))
+    if type(crosswalk) is not dict:
+        raise ValueError(f"Crosswalk {crosswalk_path} must be a JSON object")
     report_text = report_path.read_text(encoding="utf-8")
     lean_text = lean_path.read_text(encoding="utf-8")
 
     tips_by_path = {r["path"]: r for r in sources_rows if r["tip"]}
-    actual_record_paths = [r["path"] for r in records]
+    actual_record_paths = [r.get("path") for r in records if isinstance(r, dict)]
+    if len(actual_record_paths) != len(records) or any(type(p) is not str for p in actual_record_paths):
+        raise ValueError(f"Invalid record path entry in {records_path}")
     if len(actual_record_paths) != len(set(actual_record_paths)):
         raise ValueError(f"Duplicate directory paths detected in {records_path}")
     if sorted(actual_record_paths) != sorted(tips_by_path):
@@ -1833,6 +1962,11 @@ def verify_committed_artifacts(
 
         rel_path = rec["path"]
         snap = tips_by_path[rel_path]
+        expected_title = rel_path.rsplit("/", 1)[-1]
+        if rec["title"] != expected_title:
+            raise ValueError(f"title mismatch for {rel_path}: {rec['title']!r} != {expected_title!r}")
+        if rec["mirror_provenance_url"] != snap.get("provenance", ""):
+            raise ValueError(f"mirror_provenance_url mismatch for {rel_path}")
         expected_court = rel_path.split("/")[1]
         expected_issuer = "supremeCourt" if expected_court == "最高人民法院" else "supremeProcuratorate"
         expected_carrier = classify_carrier_form(rec["title"])
@@ -1882,10 +2016,12 @@ def verify_committed_artifacts(
     expected_summary, expected_crosswalk = _aggregate_summary_and_crosswalk(
         records, citations_by_path, historical_trees_excluded=historical_count
     )
-    if summary != expected_summary:
-        raise ValueError(f"Summary {summary_path} out of sync with recomputed records and crosswalk")
-    if crosswalk != expected_crosswalk:
-        raise ValueError(f"Crosswalk {crosswalk_path} out of sync with live authority_evidence.py / records.jsonl")
+    if records_raw != _serialize_records_bytes(records):
+        raise ValueError(f"Records {records_path} not in canonical UTF-8 JSONL serialization")
+    if summary != expected_summary or summary_raw != encode_json_bytes(expected_summary):
+        raise ValueError(f"Summary {summary_path} out of sync with canonical recomputed summary bytes")
+    if crosswalk != expected_crosswalk or crosswalk_raw != encode_json_bytes(expected_crosswalk):
+        raise ValueError(f"Crosswalk {crosswalk_path} out of sync with canonical recomputed crosswalk bytes")
 
     expected_report = render_audit_report(summary, crosswalk)
     if report_text != expected_report:
