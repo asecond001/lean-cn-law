@@ -8,11 +8,16 @@ import CnLaw.Semantics.Constitutional.Legislation.InterpretiveCompetence
 镜像锚点：`lexifina/china-law@8cfb75cfc5f3fb8a27e225d57c8d5203f5c9c90f` · 基准日：`2026-12-12`
 汇总三层固定基线产出（全国 300 部现行法律、584 部现行国务院行政法规、727 件两高司法解释目录中沿用 `#1769`
 冻结覆盖表筛出的 576 件待核集合），在零 `sorry`、零自定义 `axiom`、零 `native_decide` 纯内核内证成：
-1. 三层 783 项跨层级联动清单的分类、层级、废止锚点、部门分册与 `#1729` 口径对账守恒；
-2. 全量 97 项废止级联见证、51 项条号/款项断链见证与 35 项复议/起诉期低于上位法下限见证逐项成立；
-3. `CnLaw.Kernel.Organization` 通用失效机关拒权定理及 2018/2023 国务院机构改革实证档案边界证明；
+1. 三层 786 项跨层级联动清单的七类分区、层级、废止锚点、来源效力纠偏与部门分册对账守恒；
+2. 来源效力纠偏后全量 90 项废止级联见证、50 项款项断链见证、35 项给定期限输入算术不等式见证，
+   以及 8 项已知已废止历史司法解释引用（逐项证成 `sourceRepealedOn < referenceDay`）；
+3. `CnLaw.Kernel.Organization` 通用失效机关拒权定理及 2018/2023 国务院机构改革受控档案切换边界证明；
 4. `CnLaw.Kernel.InterpretiveAuthority` 通用过期/废止司法解释零拘束力定理及《法释〔2025〕5号》废止边界证明。
-注：576 件司法解释系冻结镜像筛选待核集合，非官本全量现行有效证明；本模块不证明机械候选均构成法律抵触。
+证据边界声明：
+- 576 件司法解释系冻结镜像筛选待核集合，非官本全量现行有效证明（阶段四已识别并单列 5 件已废止解释，未穷尽其余 571 件）；
+- 35 项期限见证仅证成给定数值输入下的算术不等式与差值宽度（《行政诉讼法》第46条法定为六个月，180 日为保守算术下界），
+  不验证行政法规条文句法结构、复议/直接起诉并列修饰对象或特别法例外；
+- 机构改革受控档案以正式挂牌/切换日作模型边界，不否定国发〔2018〕17号等改革决定中的职责过渡衔接规则。
 请勿手工修改；重生成运行 `python scripts/cross_level_cascade_audit.py --write`。
 -/
 
@@ -27,19 +32,25 @@ open CnLaw.Semantics.Constitutional.Legislation.InterpretiveCompetence
 def asOfDay : Nat := 20261212
 def pinnedMirrorCommit : String := "8cfb75cfc5f3fb8a27e225d57c8d5203f5c9c90f"
 
-def totalCascadeItems : Nat := 783
-def repealCascadeCount : Nat := 97
-def amendmentDanglingCount : Nat := 51
+def totalCascadeItems : Nat := 786
+def repealCascadeCount : Nat := 90
+def amendmentDanglingCount : Nat := 50
 def periodLimitationClashCount : Nat := 35
 def staleInstitutionCount : Nat := 544
 def crossTierDefinitionCount : Nat := 54
-def frozenBaselineStatusLagCount : Nat := 2
+def repealedSourceHistoricalCount : Nat := 8
+def frozenBaselineStatusLagCount : Nat := 5
+
+def rawRepealCascadeCount : Nat := 97
+def reclassifiedRepealSourceCount : Nat := 7
+def rawDanglingRefCount : Nat := 51
+def reclassifiedDanglingSourceCount : Nat := 1
 
 def tierNationalCount : Nat := 136
 def tierAdminRegCount : Nat := 569
-def tierJudicialInterpCount : Nat := 78
+def tierJudicialInterpCount : Nat := 81
 
-def anchorEcoCode2026Count : Nat := 57
+def anchorEcoCode2026Count : Nat := 50
 def anchorCivilCode2021Count : Nat := 25
 def anchorSupervision2018Count : Nat := 5
 def anchorBusinessTax2017Count : Nat := 1
@@ -47,8 +58,10 @@ def anchorFemaleLabor2012Count : Nat := 1
 def anchorPublicSecurity2006Count : Nat := 8
 
 def enactingAdminRepealedCount : Nat := 12
-def enactingJiRepealedCount : Nat := 5
-def enactingTotalRepealedCount : Nat := 17
+def enactingJiAdjustedCount : Nat := 3
+def enactingJiHistoricalSourceCount : Nat := 2
+def enactingAdjustedTotalCount : Nat := 15
+def enactingRawTotalCount : Nat := 17
 
 def jlRetiredActiveTotal : Nat := 97
 def jlRetiredInOverrideCount : Nat := 58
@@ -59,14 +72,14 @@ def limitationLitigationCount : Nat := 14
 
 def deptConstitutionCount : Nat := 0
 def deptConstitutionalRelatedCount : Nat := 5
-def deptCivilCommercialCount : Nat := 104
+def deptCivilCommercialCount : Nat := 105
 def deptAdministrativeCount : Nat := 60
 def deptEconomicCount : Nat := 97
 def deptSocialCount : Nat := 25
-def deptEcologyCount : Nat := 80
+def deptEcologyCount : Nat := 82
 def deptCriminalCount : Nat := 3
-def deptProceduralCount : Nat := 42
-def deptCrossUnassignedCount : Nat := 367
+def deptProceduralCount : Nat := 40
+def deptCrossUnassignedCount : Nat := 369
 
 inductive NormTier where
   | nationalLaw
@@ -85,6 +98,15 @@ structure RepealCascadeWitness where
   tier : NormTier
   targetShortTitle : String
   anchorId : String
+  enactingBasisRepealed : Bool
+  sourceKnownRepealed : Bool
+  deriving DecidableEq, Repr
+
+structure RepealedSourceHistoricalWitness where
+  itemId : String
+  sourceRecordId : String
+  sourceRepealedOn : Nat
+  referenceDay : Nat
   enactingBasisRepealed : Bool
   deriving DecidableEq, Repr
 
@@ -141,36 +163,49 @@ def isRepealedUnderAnchor (shortTitle anchorId : String) (day : Nat) : Bool :=
     r.shortTitle == shortTitle && r.anchorId == anchorId && r.repealedOn ≤ day)
 
 def repealWitnessValid (w : RepealCascadeWitness) : Bool :=
-  isRepealedUnderAnchor w.targetShortTitle w.anchorId asOfDay
+  isRepealedUnderAnchor w.targetShortTitle w.anchorId asOfDay && !w.sourceKnownRepealed
+
+def repealedSourceHistoricalValid (w : RepealedSourceHistoricalWitness) : Bool :=
+  decide (w.sourceRepealedOn < w.referenceDay)
 
 def danglingWitnessValid (w : DanglingParaCascadeWitness) : Bool :=
   decide (w.actualParas < w.citedPara)
 
+/-- Arithmetic-only witness predicate on given numeric inputs (does NOT adjudicate
+regulation clause syntax, special-law exceptions, or calendar-month vs 180-day equivalence). -/
 def limitationWitnessValid (w : LimitationClashWitness) : Bool :=
   decide (w.regDays < w.upperFloorDays) &&
   decide (w.conflictWindowDays = w.upperFloorDays - w.regDays)
 
-/-- Six non-overlapping cross-level cascade categories partition all 783 items. -/
+/-- Seven non-overlapping cross-level categories partition all 786 items. -/
 theorem category_partition_sound :
     repealCascadeCount + amendmentDanglingCount + periodLimitationClashCount +
-    staleInstitutionCount + crossTierDefinitionCount + frozenBaselineStatusLagCount =
-    totalCascadeItems := by decide
+    staleInstitutionCount + crossTierDefinitionCount + repealedSourceHistoricalCount +
+    frozenBaselineStatusLagCount = totalCascadeItems := by decide
 
-/-- Three statutory tiers partition all 783 cross-level cascade items. -/
+/-- Three statutory tiers partition all 786 cross-level cascade items. -/
 theorem three_tier_item_partition_sound :
     tierNationalCount + tierAdminRegCount + tierJudicialInterpCount = totalCascadeItems := by decide
 
-/-- Legislative repeal anchors partition all 97 proved refToInactive cascade items. -/
+/-- Source-status adjustment reconciles adjusted counts with raw upstream #1769/#1636/national totals. -/
+theorem source_status_reconciliation_sound :
+    repealCascadeCount + reclassifiedRepealSourceCount = rawRepealCascadeCount ∧
+    amendmentDanglingCount + reclassifiedDanglingSourceCount = rawDanglingRefCount ∧
+    reclassifiedRepealSourceCount + reclassifiedDanglingSourceCount = repealedSourceHistoricalCount ∧
+    enactingAdjustedTotalCount + enactingJiHistoricalSourceCount = enactingRawTotalCount := by
+  decide
+
+/-- Legislative repeal anchors partition all 90 adjusted refToInactive cascade items. -/
 theorem repeal_anchor_partition_sound :
     anchorEcoCode2026Count + anchorCivilCode2021Count + anchorSupervision2018Count +
     anchorBusinessTax2017Count + anchorFemaleLabor2012Count + anchorPublicSecurity2006Count =
     repealCascadeCount := by decide
 
-/-- Enacting-clause repealed parent links sum to 17 (12 admin regs + 5 JIs, embedded without double-counting). -/
+/-- Adjusted enacting-clause repealed parent links sum to 15 (12 admin regs + 3 JIs, embedded without double-counting). -/
 theorem enacting_basis_repealed_partition_sound :
-    enactingAdminRepealedCount + enactingJiRepealedCount = enactingTotalRepealedCount := by decide
+    enactingAdminRepealedCount + enactingJiAdjustedCount = enactingAdjustedTotalCount := by decide
 
-/-- Z3 upper-law limitation clashes partition into 21 reconsideration + 14 litigation lags. -/
+/-- Z3 upper-law limitation numeric witnesses partition into 21 reconsideration + 14 litigation entries. -/
 theorem limitation_clash_partition_sound :
     limitationReconsiderationCount + limitationLitigationCount = periodLimitationClashCount := by decide
 
@@ -178,125 +213,118 @@ theorem limitation_clash_partition_sound :
 theorem judicial_links_retired_reconciliation_sound :
     jlRetiredInOverrideCount + jlRetiredInFrozen576Count = jlRetiredActiveTotal := by decide
 
-/-- Nine NPC legal departments plus explicit unassigned bucket partition all 783 items. -/
+/-- Nine NPC legal departments plus explicit unassigned bucket partition all 786 items. -/
 theorem department_partition_sound :
     deptConstitutionCount + deptConstitutionalRelatedCount + deptCivilCommercialCount +
     deptAdministrativeCount + deptEconomicCount + deptSocialCount + deptEcologyCount +
     deptCriminalCount + deptProceduralCount + deptCrossUnassignedCount = totalCascadeItems := by decide
 
 private def repealCascadeWitnesses_chunk0 : List RepealCascadeWitness := [
-  ⟨"71c63906a47a", .adminRegulation, "行政监察法", "supervision_law_2018", false⟩,
-  ⟨"db906d7fe921", .adminRegulation, "行政监察法", "supervision_law_2018", false⟩,
-  ⟨"a03cf05984dd", .adminRegulation, "行政监察法", "supervision_law_2018", false⟩,
-  ⟨"d990fee2267c", .adminRegulation, "行政监察法", "supervision_law_2018", false⟩,
-  ⟨"2781e8c13704", .adminRegulation, "行政监察法", "supervision_law_2018", false⟩,
-  ⟨"f1b805a5afdc", .nationalLaw, "继承法", "civil_code_2021", false⟩,
-  ⟨"4228e783aa59", .nationalLaw, "继承法", "civil_code_2021", false⟩,
-  ⟨"f14471771f17", .nationalLaw, "继承法", "civil_code_2021", false⟩,
-  ⟨"a50634fd62cb", .nationalLaw, "民法通则", "civil_code_2021", false⟩,
-  ⟨"5c39de430c52", .nationalLaw, "民法通则", "civil_code_2021", false⟩,
-  ⟨"2df93ed1dd55", .nationalLaw, "继承法", "civil_code_2021", false⟩,
-  ⟨"63cd53a6c516", .adminRegulation, "担保法", "civil_code_2021", false⟩,
-  ⟨"0fd534dcc0f6", .adminRegulation, "合同法", "civil_code_2021", false⟩,
-  ⟨"d42f97741832", .adminRegulation, "继承法", "civil_code_2021", false⟩,
-  ⟨"616b8f378389", .judicialInterpretation, "物权法", "civil_code_2021", true⟩,
-  ⟨"89d7de7c2565", .judicialInterpretation, "担保法", "civil_code_2021", false⟩,
-  ⟨"e41303011020", .judicialInterpretation, "民法通则", "civil_code_2021", false⟩,
-  ⟨"1f3548f04d1f", .judicialInterpretation, "物权法", "civil_code_2021", true⟩,
-  ⟨"83315808a227", .judicialInterpretation, "民法通则", "civil_code_2021", true⟩,
-  ⟨"704922317c75", .judicialInterpretation, "民法通则", "civil_code_2021", false⟩,
-  ⟨"f63f59960faa", .judicialInterpretation, "民法通则", "civil_code_2021", false⟩,
-  ⟨"3fe718bd5b63", .judicialInterpretation, "物权法", "civil_code_2021", false⟩,
-  ⟨"1daa634dfd8f", .nationalLaw, "民法通则", "civil_code_2021", false⟩,
-  ⟨"e6c38b0254ad", .adminRegulation, "治安管理处罚条例", "public_security_law_2006", false⟩,
-  ⟨"c3453f6f6f31", .adminRegulation, "治安管理处罚条例", "public_security_law_2006", false⟩
+  ⟨"71c63906a47a", .adminRegulation, "行政监察法", "supervision_law_2018", false, false⟩,
+  ⟨"db906d7fe921", .adminRegulation, "行政监察法", "supervision_law_2018", false, false⟩,
+  ⟨"a03cf05984dd", .adminRegulation, "行政监察法", "supervision_law_2018", false, false⟩,
+  ⟨"d990fee2267c", .adminRegulation, "行政监察法", "supervision_law_2018", false, false⟩,
+  ⟨"2781e8c13704", .adminRegulation, "行政监察法", "supervision_law_2018", false, false⟩,
+  ⟨"f1b805a5afdc", .nationalLaw, "继承法", "civil_code_2021", false, false⟩,
+  ⟨"4228e783aa59", .nationalLaw, "继承法", "civil_code_2021", false, false⟩,
+  ⟨"f14471771f17", .nationalLaw, "继承法", "civil_code_2021", false, false⟩,
+  ⟨"a50634fd62cb", .nationalLaw, "民法通则", "civil_code_2021", false, false⟩,
+  ⟨"5c39de430c52", .nationalLaw, "民法通则", "civil_code_2021", false, false⟩,
+  ⟨"2df93ed1dd55", .nationalLaw, "继承法", "civil_code_2021", false, false⟩,
+  ⟨"63cd53a6c516", .adminRegulation, "担保法", "civil_code_2021", false, false⟩,
+  ⟨"0fd534dcc0f6", .adminRegulation, "合同法", "civil_code_2021", false, false⟩,
+  ⟨"d42f97741832", .adminRegulation, "继承法", "civil_code_2021", false, false⟩,
+  ⟨"616b8f378389", .judicialInterpretation, "物权法", "civil_code_2021", true, false⟩,
+  ⟨"89d7de7c2565", .judicialInterpretation, "担保法", "civil_code_2021", false, false⟩,
+  ⟨"e41303011020", .judicialInterpretation, "民法通则", "civil_code_2021", false, false⟩,
+  ⟨"1f3548f04d1f", .judicialInterpretation, "物权法", "civil_code_2021", true, false⟩,
+  ⟨"83315808a227", .judicialInterpretation, "民法通则", "civil_code_2021", true, false⟩,
+  ⟨"704922317c75", .judicialInterpretation, "民法通则", "civil_code_2021", false, false⟩,
+  ⟨"f63f59960faa", .judicialInterpretation, "民法通则", "civil_code_2021", false, false⟩,
+  ⟨"3fe718bd5b63", .judicialInterpretation, "物权法", "civil_code_2021", false, false⟩,
+  ⟨"1daa634dfd8f", .nationalLaw, "民法通则", "civil_code_2021", false, false⟩,
+  ⟨"e6c38b0254ad", .adminRegulation, "治安管理处罚条例", "public_security_law_2006", false, false⟩,
+  ⟨"c3453f6f6f31", .adminRegulation, "治安管理处罚条例", "public_security_law_2006", false, false⟩
 ]
 
 private theorem repealCascadeWitnesses_chunk0_ok : repealCascadeWitnesses_chunk0.all repealWitnessValid = true := by decide
 
 private def repealCascadeWitnesses_chunk1 : List RepealCascadeWitness := [
-  ⟨"09cfeed9ec1a", .adminRegulation, "治安管理处罚条例", "public_security_law_2006", false⟩,
-  ⟨"232302032c54", .adminRegulation, "治安管理处罚条例", "public_security_law_2006", false⟩,
-  ⟨"129e5d281f5b", .adminRegulation, "治安管理处罚条例", "public_security_law_2006", false⟩,
-  ⟨"a930e9cf3030", .adminRegulation, "治安管理处罚条例", "public_security_law_2006", false⟩,
-  ⟨"041ca6666a0d", .adminRegulation, "治安管理处罚条例", "public_security_law_2006", false⟩,
-  ⟨"2d82c29e0a04", .judicialInterpretation, "治安管理处罚条例", "public_security_law_2006", false⟩,
-  ⟨"bc4557237d97", .nationalLaw, "侵权责任法", "civil_code_2021", false⟩,
-  ⟨"28421f5bb77c", .nationalLaw, "合同法", "civil_code_2021", false⟩,
-  ⟨"6ac228ebe155", .nationalLaw, "民法总则", "civil_code_2021", false⟩,
-  ⟨"1cb8a168d8be", .nationalLaw, "合同法", "civil_code_2021", false⟩,
-  ⟨"1f43d2e01a91", .nationalLaw, "合同法", "civil_code_2021", false⟩,
-  ⟨"553f45c68148", .nationalLaw, "合同法", "civil_code_2021", false⟩,
-  ⟨"f9a45837a343", .nationalLaw, "环境保护法", "eco_code_2026", false⟩,
-  ⟨"a60faa86e4f9", .nationalLaw, "环境保护法", "eco_code_2026", false⟩,
-  ⟨"add85763ee61", .adminRegulation, "营业税暂行条例", "business_tax_repeal_2017", false⟩,
-  ⟨"6568222f5387", .nationalLaw, "婚姻法", "civil_code_2021", false⟩,
-  ⟨"e135a88f42be", .adminRegulation, "女职工劳动保护规定", "female_labor_2012", false⟩,
-  ⟨"36f134dbec32", .nationalLaw, "海洋环境保护法", "eco_code_2026", false⟩,
-  ⟨"3dedef32c067", .nationalLaw, "环境保护法", "eco_code_2026", false⟩,
-  ⟨"8ec13480adc1", .nationalLaw, "土壤污染防治法", "eco_code_2026", false⟩,
-  ⟨"db7db6ba51b7", .nationalLaw, "水污染防治法", "eco_code_2026", false⟩,
-  ⟨"cf164fb02348", .nationalLaw, "水污染防治法", "eco_code_2026", false⟩,
-  ⟨"43c52724d028", .nationalLaw, "海洋环境保护法", "eco_code_2026", false⟩,
-  ⟨"d20d6a00a832", .nationalLaw, "环境保护法", "eco_code_2026", false⟩,
-  ⟨"16f2129dfae9", .adminRegulation, "放射性污染防治法", "eco_code_2026", true⟩
+  ⟨"09cfeed9ec1a", .adminRegulation, "治安管理处罚条例", "public_security_law_2006", false, false⟩,
+  ⟨"232302032c54", .adminRegulation, "治安管理处罚条例", "public_security_law_2006", false, false⟩,
+  ⟨"129e5d281f5b", .adminRegulation, "治安管理处罚条例", "public_security_law_2006", false, false⟩,
+  ⟨"a930e9cf3030", .adminRegulation, "治安管理处罚条例", "public_security_law_2006", false, false⟩,
+  ⟨"041ca6666a0d", .adminRegulation, "治安管理处罚条例", "public_security_law_2006", false, false⟩,
+  ⟨"2d82c29e0a04", .judicialInterpretation, "治安管理处罚条例", "public_security_law_2006", false, false⟩,
+  ⟨"bc4557237d97", .nationalLaw, "侵权责任法", "civil_code_2021", false, false⟩,
+  ⟨"28421f5bb77c", .nationalLaw, "合同法", "civil_code_2021", false, false⟩,
+  ⟨"6ac228ebe155", .nationalLaw, "民法总则", "civil_code_2021", false, false⟩,
+  ⟨"1cb8a168d8be", .nationalLaw, "合同法", "civil_code_2021", false, false⟩,
+  ⟨"1f43d2e01a91", .nationalLaw, "合同法", "civil_code_2021", false, false⟩,
+  ⟨"553f45c68148", .nationalLaw, "合同法", "civil_code_2021", false, false⟩,
+  ⟨"f9a45837a343", .nationalLaw, "环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"a60faa86e4f9", .nationalLaw, "环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"add85763ee61", .adminRegulation, "营业税暂行条例", "business_tax_repeal_2017", false, false⟩,
+  ⟨"6568222f5387", .nationalLaw, "婚姻法", "civil_code_2021", false, false⟩,
+  ⟨"e135a88f42be", .adminRegulation, "女职工劳动保护规定", "female_labor_2012", false, false⟩,
+  ⟨"36f134dbec32", .nationalLaw, "海洋环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"3dedef32c067", .nationalLaw, "环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"8ec13480adc1", .nationalLaw, "土壤污染防治法", "eco_code_2026", false, false⟩,
+  ⟨"db7db6ba51b7", .nationalLaw, "水污染防治法", "eco_code_2026", false, false⟩,
+  ⟨"cf164fb02348", .nationalLaw, "水污染防治法", "eco_code_2026", false, false⟩,
+  ⟨"43c52724d028", .nationalLaw, "海洋环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"d20d6a00a832", .nationalLaw, "环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"16f2129dfae9", .adminRegulation, "放射性污染防治法", "eco_code_2026", true, false⟩
 ]
 
 private theorem repealCascadeWitnesses_chunk1_ok : repealCascadeWitnesses_chunk1.all repealWitnessValid = true := by decide
 
 private def repealCascadeWitnesses_chunk2 : List RepealCascadeWitness := [
-  ⟨"245b7307a094", .adminRegulation, "固体废物污染环境防治法", "eco_code_2026", false⟩,
-  ⟨"56c71658031e", .adminRegulation, "海洋环境保护法", "eco_code_2026", false⟩,
-  ⟨"5ba33b628dda", .adminRegulation, "海洋环境保护法", "eco_code_2026", false⟩,
-  ⟨"8c081a4c72b6", .adminRegulation, "海洋环境保护法", "eco_code_2026", false⟩,
-  ⟨"a7016444cc63", .adminRegulation, "海洋环境保护法", "eco_code_2026", false⟩,
-  ⟨"0a10ab4f177c", .adminRegulation, "海洋环境保护法", "eco_code_2026", false⟩,
-  ⟨"615a6046e31e", .adminRegulation, "固体废物污染环境防治法", "eco_code_2026", true⟩,
-  ⟨"6bb1dae20c46", .adminRegulation, "环境保护法", "eco_code_2026", false⟩,
-  ⟨"9f114f902568", .adminRegulation, "海洋环境保护法", "eco_code_2026", false⟩,
-  ⟨"faeda10c6d48", .adminRegulation, "海洋环境保护法", "eco_code_2026", true⟩,
-  ⟨"8a854c0e22a9", .adminRegulation, "海洋环境保护法", "eco_code_2026", false⟩,
-  ⟨"f35e474526d9", .adminRegulation, "放射性污染防治法", "eco_code_2026", false⟩,
-  ⟨"caa93aa60527", .adminRegulation, "水污染防治法", "eco_code_2026", false⟩,
-  ⟨"03bcb82ee0fe", .adminRegulation, "固体废物污染环境防治法", "eco_code_2026", true⟩,
-  ⟨"419ec875490b", .adminRegulation, "环境影响评价法", "eco_code_2026", true⟩,
-  ⟨"4d6a38c3576e", .adminRegulation, "海洋环境保护法", "eco_code_2026", false⟩,
-  ⟨"bc5572b4b3ff", .adminRegulation, "环境保护法", "eco_code_2026", false⟩,
-  ⟨"c40071d176a0", .adminRegulation, "环境影响评价法", "eco_code_2026", false⟩,
-  ⟨"66ac76fac8dc", .adminRegulation, "清洁生产促进法", "eco_code_2026", true⟩,
-  ⟨"2017eeb8387f", .adminRegulation, "放射性污染防治法", "eco_code_2026", false⟩,
-  ⟨"28299cc582d3", .adminRegulation, "环境保护法", "eco_code_2026", false⟩,
-  ⟨"2cfc4c01b369", .adminRegulation, "放射性污染防治法", "eco_code_2026", true⟩,
-  ⟨"70ee0b015b36", .adminRegulation, "放射性污染防治法", "eco_code_2026", false⟩,
-  ⟨"fe51ebd91daf", .adminRegulation, "海洋环境保护法", "eco_code_2026", false⟩,
-  ⟨"4e362a47b519", .adminRegulation, "海洋环境保护法", "eco_code_2026", true⟩
+  ⟨"245b7307a094", .adminRegulation, "固体废物污染环境防治法", "eco_code_2026", false, false⟩,
+  ⟨"56c71658031e", .adminRegulation, "海洋环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"5ba33b628dda", .adminRegulation, "海洋环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"8c081a4c72b6", .adminRegulation, "海洋环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"a7016444cc63", .adminRegulation, "海洋环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"0a10ab4f177c", .adminRegulation, "海洋环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"615a6046e31e", .adminRegulation, "固体废物污染环境防治法", "eco_code_2026", true, false⟩,
+  ⟨"6bb1dae20c46", .adminRegulation, "环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"9f114f902568", .adminRegulation, "海洋环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"faeda10c6d48", .adminRegulation, "海洋环境保护法", "eco_code_2026", true, false⟩,
+  ⟨"8a854c0e22a9", .adminRegulation, "海洋环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"f35e474526d9", .adminRegulation, "放射性污染防治法", "eco_code_2026", false, false⟩,
+  ⟨"caa93aa60527", .adminRegulation, "水污染防治法", "eco_code_2026", false, false⟩,
+  ⟨"03bcb82ee0fe", .adminRegulation, "固体废物污染环境防治法", "eco_code_2026", true, false⟩,
+  ⟨"419ec875490b", .adminRegulation, "环境影响评价法", "eco_code_2026", true, false⟩,
+  ⟨"4d6a38c3576e", .adminRegulation, "海洋环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"bc5572b4b3ff", .adminRegulation, "环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"c40071d176a0", .adminRegulation, "环境影响评价法", "eco_code_2026", false, false⟩,
+  ⟨"66ac76fac8dc", .adminRegulation, "清洁生产促进法", "eco_code_2026", true, false⟩,
+  ⟨"2017eeb8387f", .adminRegulation, "放射性污染防治法", "eco_code_2026", false, false⟩,
+  ⟨"28299cc582d3", .adminRegulation, "环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"2cfc4c01b369", .adminRegulation, "放射性污染防治法", "eco_code_2026", true, false⟩,
+  ⟨"70ee0b015b36", .adminRegulation, "放射性污染防治法", "eco_code_2026", false, false⟩,
+  ⟨"fe51ebd91daf", .adminRegulation, "海洋环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"4e362a47b519", .adminRegulation, "海洋环境保护法", "eco_code_2026", true, false⟩
 ]
 
 private theorem repealCascadeWitnesses_chunk2_ok : repealCascadeWitnesses_chunk2.all repealWitnessValid = true := by decide
 
 private def repealCascadeWitnesses_chunk3 : List RepealCascadeWitness := [
-  ⟨"0f2468051b73", .adminRegulation, "放射性污染防治法", "eco_code_2026", false⟩,
-  ⟨"a94605bab7cc", .adminRegulation, "放射性污染防治法", "eco_code_2026", false⟩,
-  ⟨"de4d2a0d4149", .adminRegulation, "固体废物污染环境防治法", "eco_code_2026", true⟩,
-  ⟨"f79528c2a633", .adminRegulation, "海洋环境保护法", "eco_code_2026", false⟩,
-  ⟨"8df2e818acec", .adminRegulation, "固体废物污染环境防治法", "eco_code_2026", false⟩,
-  ⟨"3cf5f04d5ac4", .adminRegulation, "固体废物污染环境防治法", "eco_code_2026", false⟩,
-  ⟨"53625a77a826", .adminRegulation, "环境保护法", "eco_code_2026", true⟩,
-  ⟨"97e717bc8e52", .adminRegulation, "环境影响评价法", "eco_code_2026", false⟩,
-  ⟨"23d8371fb5f7", .adminRegulation, "海洋环境保护法", "eco_code_2026", false⟩,
-  ⟨"adb9473f3247", .adminRegulation, "海洋环境保护法", "eco_code_2026", true⟩,
-  ⟨"095fa25fd227", .adminRegulation, "海洋环境保护法", "eco_code_2026", true⟩,
-  ⟨"38ba390216a0", .adminRegulation, "放射性污染防治法", "eco_code_2026", false⟩,
-  ⟨"f0eb9b5877c6", .adminRegulation, "环境保护法", "eco_code_2026", false⟩,
-  ⟨"932f0659696a", .adminRegulation, "水污染防治法", "eco_code_2026", false⟩,
-  ⟨"fe284da09e1e", .judicialInterpretation, "环境保护法", "eco_code_2026", true⟩,
-  ⟨"6fa25318ad7a", .judicialInterpretation, "环境保护法", "eco_code_2026", false⟩,
-  ⟨"f8196b7d1b94", .judicialInterpretation, "环境保护法", "eco_code_2026", false⟩,
-  ⟨"f656b8100dba", .judicialInterpretation, "水污染防治法", "eco_code_2026", false⟩,
-  ⟨"1d7934b28993", .judicialInterpretation, "环境保护法", "eco_code_2026", false⟩,
-  ⟨"70172602a40e", .judicialInterpretation, "大气污染防治法", "eco_code_2026", false⟩,
-  ⟨"54f33a57b1c0", .judicialInterpretation, "环境保护法", "eco_code_2026", true⟩,
-  ⟨"de9b18ac1651", .judicialInterpretation, "海洋环境保护法", "eco_code_2026", false⟩
+  ⟨"0f2468051b73", .adminRegulation, "放射性污染防治法", "eco_code_2026", false, false⟩,
+  ⟨"a94605bab7cc", .adminRegulation, "放射性污染防治法", "eco_code_2026", false, false⟩,
+  ⟨"de4d2a0d4149", .adminRegulation, "固体废物污染环境防治法", "eco_code_2026", true, false⟩,
+  ⟨"f79528c2a633", .adminRegulation, "海洋环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"8df2e818acec", .adminRegulation, "固体废物污染环境防治法", "eco_code_2026", false, false⟩,
+  ⟨"3cf5f04d5ac4", .adminRegulation, "固体废物污染环境防治法", "eco_code_2026", false, false⟩,
+  ⟨"53625a77a826", .adminRegulation, "环境保护法", "eco_code_2026", true, false⟩,
+  ⟨"97e717bc8e52", .adminRegulation, "环境影响评价法", "eco_code_2026", false, false⟩,
+  ⟨"23d8371fb5f7", .adminRegulation, "海洋环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"adb9473f3247", .adminRegulation, "海洋环境保护法", "eco_code_2026", true, false⟩,
+  ⟨"095fa25fd227", .adminRegulation, "海洋环境保护法", "eco_code_2026", true, false⟩,
+  ⟨"38ba390216a0", .adminRegulation, "放射性污染防治法", "eco_code_2026", false, false⟩,
+  ⟨"f0eb9b5877c6", .adminRegulation, "环境保护法", "eco_code_2026", false, false⟩,
+  ⟨"932f0659696a", .adminRegulation, "水污染防治法", "eco_code_2026", false, false⟩,
+  ⟨"1d7934b28993", .judicialInterpretation, "环境保护法", "eco_code_2026", false, false⟩
 ]
 
 private theorem repealCascadeWitnesses_chunk3_ok : repealCascadeWitnesses_chunk3.all repealWitnessValid = true := by decide
@@ -304,7 +332,7 @@ private theorem repealCascadeWitnesses_chunk3_ok : repealCascadeWitnesses_chunk3
 def repealCascadeWitnesses : List RepealCascadeWitness :=
   repealCascadeWitnesses_chunk0 ++ repealCascadeWitnesses_chunk1 ++ repealCascadeWitnesses_chunk2 ++ repealCascadeWitnesses_chunk3
 
-/-- Every one of the 97 three-tier refToInactive witnesses cites an instrument repealed on or before asOfDay under its recorded anchor. -/
+/-- Every one of the 90 source-adjusted three-tier refToInactive witnesses cites an instrument repealed on or before asOfDay under its recorded anchor and is not from a known-repealed source JI. -/
 theorem all_repeal_cascade_witnesses_valid : repealCascadeWitnesses.all repealWitnessValid = true := by
   unfold repealCascadeWitnesses
   exact list_all_append (list_all_append (list_all_append (repealCascadeWitnesses_chunk0_ok) repealCascadeWitnesses_chunk1_ok) repealCascadeWitnesses_chunk2_ok) repealCascadeWitnesses_chunk3_ok
@@ -312,7 +340,34 @@ theorem all_repeal_cascade_witnesses_valid : repealCascadeWitnesses.all repealWi
 /-- Exact witness count and enacting-basis subset count for repealCascadeWitnesses (non-vacuous). -/
 theorem repeal_cascade_witness_counts :
     repealCascadeWitnesses.length = repealCascadeCount ∧
-    (repealCascadeWitnesses.filter (fun w => w.enactingBasisRepealed)).length = enactingTotalRepealedCount := by
+    (repealCascadeWitnesses.filter (fun w => w.enactingBasisRepealed)).length = enactingAdjustedTotalCount := by
+  decide
+
+private def repealedSourceHistoricalWitnesses_chunk0 : List RepealedSourceHistoricalWitness := [
+  ⟨"a2d0d383bd90", "23381085d8bf", 20260501, 20261212, false⟩,
+  ⟨"7ac7d4395cdd", "f7b5b9df53ed", 20260201, 20260815, true⟩,
+  ⟨"9f359adf64ad", "3322cdf6b3ef", 20230901, 20260815, false⟩,
+  ⟨"7d3ed457ec9a", "3322cdf6b3ef", 20230901, 20260815, false⟩,
+  ⟨"05f52fa31eb5", "3322cdf6b3ef", 20230901, 20260815, false⟩,
+  ⟨"f55d486d9c7e", "3322cdf6b3ef", 20230901, 20260815, false⟩,
+  ⟨"4310456138d2", "3322cdf6b3ef", 20230901, 20260815, true⟩,
+  ⟨"05918e7b329c", "3322cdf6b3ef", 20230901, 20260815, false⟩
+]
+
+private theorem repealedSourceHistoricalWitnesses_chunk0_ok : repealedSourceHistoricalWitnesses_chunk0.all repealedSourceHistoricalValid = true := by decide
+
+def repealedSourceHistoricalWitnesses : List RepealedSourceHistoricalWitness :=
+  repealedSourceHistoricalWitnesses_chunk0
+
+/-- Every one of the 8 reclassified historical-source JI citations comes from a JI officially repealed strictly prior to the target repeal anchor or asOfDay. -/
+theorem all_repealed_source_historical_witnesses_valid : repealedSourceHistoricalWitnesses.all repealedSourceHistoricalValid = true := by
+  unfold repealedSourceHistoricalWitnesses
+  exact repealedSourceHistoricalWitnesses_chunk0_ok
+
+/-- Exact count and enacting-basis count for reclassified historical-source JI witnesses. -/
+theorem repealed_source_historical_witness_counts :
+    repealedSourceHistoricalWitnesses.length = repealedSourceHistoricalCount ∧
+    (repealedSourceHistoricalWitnesses.filter (fun w => w.enactingBasisRepealed)).length = enactingJiHistoricalSourceCount := by
   decide
 
 private def danglingRefWitnesses_chunk0 : List DanglingParaCascadeWitness := [
@@ -332,7 +387,6 @@ private def danglingRefWitnesses_chunk0 : List DanglingParaCascadeWitness := [
   ⟨"402f61cdd9f5", .judicialInterpretation, "反不正当竞争法", 9, 4, 2⟩,
   ⟨"0be24e16ffaf", .judicialInterpretation, "反不正当竞争法", 12, 2, 1⟩,
   ⟨"735e8f59c266", .judicialInterpretation, "反不正当竞争法", 9, 4, 2⟩,
-  ⟨"083061c44425", .judicialInterpretation, "反不正当竞争法", 17, 3, 1⟩,
   ⟨"c87c6ff3678a", .judicialInterpretation, "反不正当竞争法", 32, 2, 1⟩,
   ⟨"1f7f60eea213", .judicialInterpretation, "反不正当竞争法", 17, 4, 1⟩,
   ⟨"dbcfbbd3ad1a", .judicialInterpretation, "反不正当竞争法", 9, 4, 2⟩,
@@ -341,13 +395,13 @@ private def danglingRefWitnesses_chunk0 : List DanglingParaCascadeWitness := [
   ⟨"b592641d246f", .judicialInterpretation, "反不正当竞争法", 9, 3, 2⟩,
   ⟨"550e2f46ab33", .judicialInterpretation, "反不正当竞争法", 17, 4, 1⟩,
   ⟨"e37beade5633", .judicialInterpretation, "刑法", 360, 2, 1⟩,
-  ⟨"45c32fdb858f", .judicialInterpretation, "仲裁法", 20, 2, 1⟩
+  ⟨"45c32fdb858f", .judicialInterpretation, "仲裁法", 20, 2, 1⟩,
+  ⟨"83cfad59fd63", .judicialInterpretation, "仲裁法", 20, 2, 1⟩
 ]
 
 private theorem danglingRefWitnesses_chunk0_ok : danglingRefWitnesses_chunk0.all danglingWitnessValid = true := by decide
 
 private def danglingRefWitnesses_chunk1 : List DanglingParaCascadeWitness := [
-  ⟨"83cfad59fd63", .judicialInterpretation, "仲裁法", 20, 2, 1⟩,
   ⟨"45532ff2795c", .judicialInterpretation, "刑事诉讼法", 171, 2, 1⟩,
   ⟨"948451fb3f04", .judicialInterpretation, "刑事诉讼法", 225, 2, 1⟩,
   ⟨"6a007d685314", .judicialInterpretation, "刑事诉讼法", 171, 2, 1⟩,
@@ -379,7 +433,7 @@ private theorem danglingRefWitnesses_chunk1_ok : danglingRefWitnesses_chunk1.all
 def danglingRefWitnesses : List DanglingParaCascadeWitness :=
   danglingRefWitnesses_chunk0 ++ danglingRefWitnesses_chunk1
 
-/-- Every one of the 51 cross-tier dangling paragraph witnesses cites a paragraph strictly exceeding the current upper law article's paragraph count. -/
+/-- Every one of the 50 source-adjusted cross-tier dangling paragraph witnesses cites a paragraph strictly exceeding the current upper law article's paragraph count. -/
 theorem all_dangling_ref_witnesses_valid : danglingRefWitnesses.all danglingWitnessValid = true := by
   unfold danglingRefWitnesses
   exact list_all_append (danglingRefWitnesses_chunk0_ok) danglingRefWitnesses_chunk1_ok
@@ -436,7 +490,7 @@ private theorem limitationClashWitnesses_chunk1_ok : limitationClashWitnesses_ch
 def limitationClashWitnesses : List LimitationClashWitness :=
   limitationClashWitnesses_chunk0 ++ limitationClashWitnesses_chunk1
 
-/-- Every one of the 35 admin-reg Z3 limitation clashes sets a period strictly below the upper national law floor with exact conflict-window width. -/
+/-- Arithmetic-only bound proof: for all 35 Z3 limitation inputs, regDays < upperFloorDays and conflictWindowDays = upperFloorDays - regDays (clause syntax and statutory 6-month legal applicability remain pending legal review). -/
 theorem all_limitation_clash_witnesses_valid : limitationClashWitnesses.all limitationWitnessValid = true := by
   unfold limitationClashWitnesses
   exact list_all_append (limitationClashWitnesses_chunk0_ok) limitationClashWitnesses_chunk1_ok
@@ -460,8 +514,11 @@ theorem ended_grantee_never_authorized
   rw [hended] at hact
   cases hact
 
--- Concrete institutional-reform archive anchored to 2018 & 2023 State Council reforms
+-- Controlled institutional-reform archive anchored to 2018 & 2023 State Council reforms
 -- (reusing `stateCouncilOrgId`, `nfraOrgId`, and statutory `OrgType` tags from OrganizationAuthority).
+-- Modeling boundary (per 国发〔2018〕17号): hanging/rollout dates (`2018-04-10`, `2018-04-16`, `2023-05-18`)
+-- act as controlled archive cutover points and do NOT claim instantaneous termination of transitional duties
+-- where State Council reform decisions expressly preserve interim performance prior to duty handover.
 def prcTerritoryId : TerritoryId := ⟨"cn-national"⟩
 def saicOrgId : OrgId := ⟨"cn-saic-legacy"⟩
 def samrOrgId : OrgId := ⟨"cn-samr"⟩
@@ -476,42 +533,42 @@ def reformOrgArchive : List OrgRecord := [
     superior := some stateCouncilOrgId, territory := prcTerritoryId
     functions := ["market_registration", "commercial_supervision"]
     begins := 20010410, ending := some (20180410, .merged), successor := some samrOrgId
-    basisRef := "2001年4月升格正部级（受控前置起点2001-04-10）；2018-03-17全国人大批准改革方案，2018-04-10市场监管总局挂牌后不再保留工商总局" },
+    basisRef := "受控档案切换点模型：2001年4月升格正部级（受控前置起点2001-04-10）；2018-03-17全国人大批准方案，取2018-04-10挂牌节点作档案切换点（不否定国发〔2018〕17号职责过渡衔接规则）" },
   { org := samrOrgId, name := "国家市场监督管理总局", orgType := orgTypeDirectAdminAgency
     superior := some stateCouncilOrgId, territory := prcTerritoryId
     functions := ["market_registration", "commercial_supervision", "quality_supervision"]
     begins := 20180410, ending := none, successor := none
-    basisRef := "2018-03-17十三届全国人大一次会议批准《国务院机构改革方案》，2018-04-10正式挂牌成立" },
+    basisRef := "受控档案切换点模型：2018-03-17十三届全国人大一次会议批准《国务院机构改革方案》，取2018-04-10挂牌节点作档案起点（职责移交过渡依国发〔2018〕17号另行核定）" },
   { org := mepOrgId, name := "环境保护部", orgType := orgTypeConstituentDept
     superior := some stateCouncilOrgId, territory := prcTerritoryId
     functions := ["environmental_protection"]
     begins := 20080315, ending := some (20180416, .merged), successor := some meeOrgId
-    basisRef := "2008-03-15十一届全国人大一次会议批准组建；2018-03-17全国人大批准改革方案，2018-04-16生态环境部挂牌后不再保留环境保护部" },
+    basisRef := "受控档案切换点模型：2008-03-15十一届全国人大一次会议批准组建；2018-03-17批准方案，取2018-04-16生态环境部挂牌日作档案切换点（过渡履职依国发〔2018〕17号另行核定）" },
   { org := meeOrgId, name := "生态环境部", orgType := orgTypeConstituentDept
     superior := some stateCouncilOrgId, territory := prcTerritoryId
     functions := ["environmental_protection", "climate_change"]
     begins := 20180416, ending := none, successor := none
-    basisRef := "2018-03-17十三届全国人大一次会议批准《国务院机构改革方案》，2018-04-16正式挂牌成立" },
+    basisRef := "受控档案切换点模型：2018-03-17十三届全国人大一次会议批准方案，2018-04-16正式挂牌成立（过渡履职依国发〔2018〕17号另行核定）" },
   { org := sawsOrgId, name := "国家安全生产监督管理总局", orgType := orgTypeDirectAdminAgency
     superior := some stateCouncilOrgId, territory := prcTerritoryId
     functions := ["work_safety_supervision"]
     begins := 20050223, ending := some (20180416, .merged), successor := some memOrgId
-    basisRef := "2005年2月升格国务院直属机构（受控前置起点2005-02-23）；2018-03-17批准方案，2018-04-16应急管理部挂牌后不再保留安监总局" },
+    basisRef := "受控档案切换点模型：2005年2月升格国务院直属机构（受控前置起点2005-02-23）；2018-03-17批准方案，取2018-04-16应急管理部挂牌日作档案切换点（过渡履职依国发〔2018〕17号另行核定）" },
   { org := memOrgId, name := "应急管理部", orgType := orgTypeConstituentDept
     superior := some stateCouncilOrgId, territory := prcTerritoryId
     functions := ["work_safety_supervision", "emergency_management"]
     begins := 20180416, ending := none, successor := none
-    basisRef := "2018-03-17十三届全国人大一次会议批准《国务院机构改革方案》，2018-04-16正式挂牌成立" },
+    basisRef := "受控档案切换点模型：2018-03-17十三届全国人大一次会议批准方案，2018-04-16正式挂牌成立（过渡履职依国发〔2018〕17号另行核定）" },
   { org := cbircOrgId, name := "中国银行保险监督管理委员会", orgType := orgTypeDirectPublicInstitution
     superior := some stateCouncilOrgId, territory := prcTerritoryId
     functions := ["banking_insurance_supervision"]
     begins := 20180408, ending := some (20230518, .dissolved), successor := some nfraOrgId
-    basisRef := "2018-04-08正式挂牌；2023-03-10十四届全国人大一次会议批准改革方案，2023-05-18国家金融监管总局挂牌后不再保留银保监会" },
+    basisRef := "受控档案切换点模型：2018-04-08挂牌；2023-03-10十四届全国人大一次会议批准方案，取2023-05-18国家金融监管总局挂牌日作档案切换点" },
   { org := nfraOrgId, name := "国家金融监督管理总局", orgType := orgTypeDirectAdminAgency
     superior := some stateCouncilOrgId, territory := prcTerritoryId
     functions := ["banking_insurance_supervision", "financial_consumer_protection"]
     begins := 20230518, ending := none, successor := none
-    basisRef := "2023-03-10改革方案批准组建，2023-05-18正式挂牌成立（国务院直属机构）" }
+    basisRef := "受控档案切换点模型：2023-03-10改革方案批准组建，2023-05-18正式挂牌成立（国务院直属机构）" }
 ]
 
 -- Controlled residual grants modeling unamended statute text still naming pre-reform agencies.
@@ -564,9 +621,8 @@ theorem stale_reform_orgs_ended_at_as_of :
     (match resolveOrgAt reformOrgArchive nfraOrgId asOfDay with | .active _ => true | _ => false) = true := by
   decide
 
-/-- Invoking an unamended pre-2018 SAIC grant on 2018-04-10 (SAMR launch day) and asOfDay
-is strictly denied as `.granteeNotActive`, whereas on 2018-04-09 (day before SAMR launch)
-under established facts it was `.authorized`. -/
+/-- Invoking an unamended pre-2018 SAIC grant on the controlled archive cutover day 2018-04-10 and asOfDay
+is strictly denied as `.granteeNotActive`, whereas on 2018-04-09 under established facts it was `.authorized`. -/
 theorem stale_saic_grant_denied_post_2018_reform :
     evaluateAuthority reformOrgArchive legacySaicResidualGrant
       ⟨saicOrgId, "commercial_supervision", 20180410, .established, .established, .negated, false⟩ =
